@@ -1,0 +1,27 @@
+use eframe::egui;
+
+/// A scrolling text area that fills the space it is given.
+pub fn show(
+    ui: &mut egui::Ui,
+    id: &str,
+    hint: &'static str,
+    // Accepts any type with the `TextBuffer` trait, so one function serves both
+    // editable and read-only text.
+    text: &mut dyn egui::TextBuffer,
+) {
+    // `Vec2` is a pair of numbers, here the width and height still free.
+    let size: egui::Vec2 = ui.available_size();
+
+    // Each scroll area needs its own id, or egui cannot tell them apart.
+    let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical().id_salt(id);
+
+    scroll_area.show(ui, |ui| {
+        let text_edit: egui::TextEdit<'_> = egui::TextEdit::multiline(text)
+            .hint_text(hint)
+            .desired_width(f32::INFINITY)
+            .min_size(size)
+            // egui draws no background behind read-only text unless asked.
+            .background_color(ui.visuals().text_edit_bg_color());
+        ui.add(text_edit);
+    });
+}
