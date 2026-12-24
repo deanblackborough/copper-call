@@ -1,7 +1,9 @@
 use eframe::egui;
+use http::StatusCode;
 
-use crate::history::Entry;
-use crate::ui::style;
+use crate::history::{Entry, Outcome};
+use crate::ui::{style, theme};
+use crate::url_parts;
 
 // How small each half of the column can be dragged.
 const SMALLEST_HISTORY: f32 = 135.0;
@@ -53,14 +55,14 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
             // Rows are shorter and closer together than in the rest of the app.
             // `spacing_mut` changes this area only.
             ui.spacing_mut().interact_size.y = 20.0;
-            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
 
             if entries.is_empty() {
                 ui.weak("No requests yet");
             }
 
-            // New entries go on the end of the list, so `rev` walks it
-            // backwards to show the newest first.
+            // The most recently sent is at the end of the list, so `rev` walks
+            // it backwards to show the newest first.
             for entry in entries.iter().rev() {
                 draw_entry(ui, entry);
             }
@@ -78,18 +80,56 @@ fn draw_entry(ui: &mut egui::Ui, entry: &Entry) {
             ui.label(entry.method.as_str());
         });
 
-        // The time goes against the far edge first, and the URL gets the space
-        // left between.
+        // From the far edge inwards: the time, then the badge. The URL gets the
+        // space left over.
         let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
         ui.with_layout(right_to_left, |ui| {
             // `%d %b` gives "24 Dec" and `%H:%M:%S` gives "21:05:33".
             let sent_at: String = entry.sent_at.format("%d %b %H:%M:%S").to_string();
             ui.weak(sent_at);
+            draw_badge(ui, entry.outcome);
 
             ui.with_layout(left_to_right, |ui| {
                 // Cut short with "…" if it doesn't fit. Hovering shows it all.
-                ui.add(egui::Label::new(&entry.url).truncate());
+                let shown_url: &str = url_parts::without_https(&entry.url);
+                ui.add(egui::Label::new(shown_url).truncate());
             });
         });
     });
+}
+
+/// egui has no badge widget, so this is a small rounded box with text in it.
+fn draw_badge(ui: &mut egui::Ui, outcome: Outcome) {
+    // A tuple: two values handed back together, and named on the left.
+    let (text, colour): (String, egui::Color32) = match outcome {
+        Outcome::Waiting => ("…".to_string(), ui.visuals().weak_text_color()),
+        Outcome::Replied(status) => (status.as_str().to_string(), status_colour(status)),
+        Outcome::Failed => ("ERR".to_string(), theme::FAILURE),
+    };
+
+    let frame: egui::Frame = egui::Frame::new()
+        // The text's own colour, faded, behind it.
+        .fill(colour.gamma_multiply(0.2))
+        .corner_radius(6);
+
+    frame.show(ui, |ui| {
+        // The same size for "…" as for "404", so the badges line up.
+        let size: egui::Vec2 = egui::vec2(34.0, 18.0);
+        let centred: egui::Layout =
+            egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
+        ui.allocate_ui_with_layout(size, centred, |ui| {
+            ui.label(egui::RichText::new(text).size(11.0).color(colour));
+        });
+    });
+}
+
+fn status_colour(status: StatusCode) -> egui::Color32 {
+    // A `match` can test ranges. `..=` includes the last number.
+    match status.as_u16() {
+        200..=299 => theme::SUCCESS,
+        400..=499 => theme::WARNING,
+        500..=599 => theme::FAILURE,
+        // Such as a redirect: it neither worked nor went wrong.
+        _ => theme::INFO,
+    }
 }

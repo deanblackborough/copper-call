@@ -3,7 +3,7 @@ use http::Method;
 
 // `crate` means the top of this project, so this is `src/ui/` from anywhere.
 use crate::client::{CallState, Client};
-use crate::history;
+use crate::history::{History, Outcome};
 use crate::ui::{history_panel, request, response, style, top_bar};
 use crate::url_parts::{self, Scheme};
 
@@ -22,8 +22,7 @@ pub struct CopperCallApp {
     call_state: CallState,
     response_tab: response::Tab,
     response_format: response::Format,
-    // `Vec` is a list that can grow, like a PHP array with numbered keys.
-    history: Vec<history::Entry>,
+    history: History,
 }
 
 impl CopperCallApp {
@@ -39,8 +38,7 @@ impl CopperCallApp {
         // Noted as it is sent, whatever comes back. With nothing typed, nothing
         // is sent, so there is nothing to note.
         if !self.address.trim().is_empty() {
-            let entry = history::Entry::new(self.method.clone(), url.clone());
-            self.history.push(entry);
+            self.history.record(self.method.clone(), url.clone());
         }
 
         let receiver = self.client.send_in_background(
@@ -59,6 +57,14 @@ impl eframe::App for CopperCallApp {
     /// not drawing.
     fn logic(&mut self, _context: &egui::Context, _frame: &mut eframe::Frame) {
         self.call_state.check_for_reply();
+
+        // Once the call has ended, the history notes how. On later frames there
+        // is nothing left waiting, so this changes nothing.
+        match &self.call_state {
+            CallState::Replied(reply) => self.history.finish(Outcome::Replied(reply.status)),
+            CallState::Failed(_) => self.history.finish(Outcome::Failed),
+            CallState::NotSent | CallState::Waiting(_) => {}
+        }
     }
 
     /// eframe calls this every time the window needs to be redrawn.
@@ -96,7 +102,7 @@ impl eframe::App for CopperCallApp {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
                 // A panel claims its space first, so this goes before the request.
-                history_panel::show(left, &self.history);
+                history_panel::show(left, self.history.entries());
 
                 // The margin keeps the request clear of the line below it.
                 let gap_below: egui::Margin = egui::Margin {

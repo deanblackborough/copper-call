@@ -27,6 +27,14 @@ pub fn full_url(scheme: Scheme, address: &str) -> String {
     format!("{}{}", scheme.prefix(), address.trim())
 }
 
+/// A URL with `https://` taken off the front, to save room where it is shown.
+/// `http://` is left on, so the unusual one stands out.
+pub fn without_https(url: &str) -> &str {
+    // `strip_prefix` gives `None` if the text doesn't start that way, and then
+    // `unwrap_or` hands back the whole URL.
+    url.strip_prefix(Scheme::Https.prefix()).unwrap_or(url)
+}
+
 /// If `address` starts with `https://` or `http://`, removes that and selects it
 /// in `scheme` instead, so it is never written twice.
 pub fn take_scheme(address: &mut String, scheme: &mut Scheme) {

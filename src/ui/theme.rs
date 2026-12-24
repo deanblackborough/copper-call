@@ -15,6 +15,13 @@ pub const ACCENT: Color32 = Color32::from_rgb(0x85, 0x4A, 0xC2);
 const TEXT: Color32 = Color32::from_rgb(0xD3, 0xC9, 0xDE);
 const WEAK_TEXT: Color32 = Color32::from_rgb(0x83, 0x78, 0x94);
 
+// For the status badges. Prune has nothing like these, so they are kept soft to
+// sit with its purples.
+pub const SUCCESS: Color32 = Color32::from_rgb(0x7F, 0xBF, 0x8E);
+pub const INFO: Color32 = Color32::from_rgb(0x82, 0xA9, 0xDC);
+pub const WARNING: Color32 = Color32::from_rgb(0xD9, 0xA9, 0x62);
+pub const FAILURE: Color32 = Color32::from_rgb(0xE0, 0x72, 0x7E);
+
 /// egui's dark colours, with the Prune ones swapped in.
 pub fn visuals() -> Visuals {
     let mut visuals: Visuals = Visuals::dark();
