@@ -5,3 +5,4 @@ edition = "2024"
 
 [dependencies]
 eframe = "0.38.1"
+http = "1.6.0"
