@@ -13,13 +13,15 @@ const METHODS: &[Method] = &[
 ];
 
 /// Draws the method selector, URL field and Call button in one row.
-pub fn show(ui: &mut egui::Ui, method: &mut Method, url: &mut String) {
+/// Returns `true` when Call has just been clicked.
+pub fn show(ui: &mut egui::Ui, method: &mut Method, url: &mut String) -> bool {
     // `|ui| { ... }` is a closure. egui runs it to fill the row, and unlike a
     // plain function it can use `method` and `url` from the code around it.
     ui.horizontal(|ui| {
         draw_method_selector(ui, method);
-        draw_url_and_call_button(ui, url);
-    });
+        draw_url_and_call_button(ui, url)
+    })
+    .inner
 }
 
 fn draw_method_selector(ui: &mut egui::Ui, selected: &mut Method) {
@@ -37,20 +39,23 @@ fn draw_method_selector(ui: &mut egui::Ui, selected: &mut Method) {
         });
 }
 
-fn draw_url_and_call_button(ui: &mut egui::Ui, url: &mut String) {
+fn draw_url_and_call_button(ui: &mut egui::Ui, url: &mut String) -> bool {
     // Right to left, so the button takes its space first and the URL field
     // gets everything that is left.
     let layout: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
 
     ui.with_layout(layout, |ui| {
-        // A button returns a `Response` saying what happened to it, and Rust
-        // warns if that is ignored. The `_` says we are not using it yet.
-        let _response: egui::Response = ui.button("Call");
+        // `clicked` is true only for the redraw in which the click happens.
+        let call_clicked: bool = ui.button("Call").clicked();
 
         // `url` is a `&mut String`, so typing changes the app's own text.
         let url_field: egui::TextEdit<'_> = egui::TextEdit::singleline(url)
             .hint_text("https://example.com")
             .desired_width(f32::INFINITY);
         ui.add(url_field);
-    });
+
+        // No `;`, so this is the closure's value.
+        call_clicked
+    })
+    .inner
 }
