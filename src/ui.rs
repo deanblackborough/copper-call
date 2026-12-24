@@ -2,5 +2,6 @@
 // `text_area`, without it, is a helper for the other files in here only.
 pub mod request;
 pub mod response;
+pub mod style;
 mod text_area;
 pub mod top_bar;

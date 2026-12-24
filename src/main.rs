@@ -18,11 +18,13 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(app_name, native_options, app_creator)
 }
 
-/// eframe passes in a `CreationContext` holding setup information. We don't need
-/// it yet, so its name starts with `_`.
+/// eframe passes in a `CreationContext` holding setup information, including
+/// egui's own `Context`, which keeps the style.
 fn create_app(
-    _creation_context: &eframe::CreationContext<'_>,
+    creation_context: &eframe::CreationContext<'_>,
 ) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
+    ui::style::apply(&creation_context.egui_ctx);
+
     let app: CopperCallApp = CopperCallApp::default();
 
     // `Ok` means "this worked". `Box::new` moves the app to the heap, where

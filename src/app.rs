@@ -3,7 +3,7 @@ use http::Method;
 
 // `crate` means the top of this project, so this is `src/ui/` from anywhere.
 use crate::client::{CallState, Client};
-use crate::ui::{request, response, top_bar};
+use crate::ui::{request, response, style, top_bar};
 
 // `Default` builds the struct from each field's own default value: empty text,
 // and `GET` for a `Method`.
@@ -50,7 +50,8 @@ impl eframe::App for CopperCallApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Panels claim space in the order they are added. The central panel
         // takes whatever is left, so it must come last.
-        let top_panel: egui::Panel = egui::Panel::top("top_bar");
+        let top_panel: egui::Panel =
+            egui::Panel::top("top_bar").frame(style::panel_frame(ui.style()));
         // One call at a time. `matches!` is true while we are in that case.
         let can_call: bool = !matches!(self.call_state, CallState::Waiting(_));
 
@@ -65,7 +66,8 @@ impl eframe::App for CopperCallApp {
             self.start_call(ui.ctx());
         }
 
-        let central_panel: egui::CentralPanel = egui::CentralPanel::default();
+        let central_panel: egui::CentralPanel =
+            egui::CentralPanel::default().frame(style::panel_frame(ui.style()));
         central_panel.show(ui, |ui| {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
