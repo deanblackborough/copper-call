@@ -3,7 +3,8 @@ use http::Method;
 
 // `crate` means the top of this project, so this is `src/ui/` from anywhere.
 use crate::client::{CallState, Client};
-use crate::ui::{request, response, style, top_bar};
+use crate::history;
+use crate::ui::{history_panel, request, response, style, top_bar};
 use crate::url_parts::{self, Scheme};
 
 // `Default` builds the struct from each field's own default value: empty text,
@@ -21,6 +22,8 @@ pub struct CopperCallApp {
     call_state: CallState,
     response_tab: response::Tab,
     response_format: response::Format,
+    // `Vec` is a list that can grow, like a PHP array with numbered keys.
+    history: Vec<history::Entry>,
 }
 
 impl CopperCallApp {
@@ -32,6 +35,14 @@ impl CopperCallApp {
 
         // The thread gets its own copies, so you can keep editing while it works.
         let url: String = url_parts::full_url(self.scheme, &self.address);
+
+        // Noted as it is sent, whatever comes back. With nothing typed, nothing
+        // is sent, so there is nothing to note.
+        if !self.address.trim().is_empty() {
+            let entry = history::Entry::new(self.method.clone(), url.clone());
+            self.history.push(entry);
+        }
+
         let receiver = self.client.send_in_background(
             self.method.clone(),
             url,
@@ -84,7 +95,17 @@ impl eframe::App for CopperCallApp {
         central_panel.show(ui, |ui| {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
-                request::show(left, &mut self.request_tab, &mut self.request_body);
+                // A panel claims its space first, so this goes before the request.
+                history_panel::show(left, &self.history);
+
+                // The margin keeps the request clear of the line below it.
+                let gap_below: egui::Margin = egui::Margin {
+                    bottom: style::SPACE,
+                    ..egui::Margin::ZERO
+                };
+                egui::Frame::new().inner_margin(gap_below).show(left, |ui| {
+                    request::show(ui, &mut self.request_tab, &mut self.request_body);
+                });
                 response::show(
                     right,
                     &mut self.response_tab,

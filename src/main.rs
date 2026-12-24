@@ -2,6 +2,7 @@
 // compiled until something declares it.
 mod app;
 mod client;
+mod history;
 mod ui;
 mod url_parts;
 

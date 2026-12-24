@@ -1,0 +1,95 @@
+use eframe::egui;
+
+use crate::history::Entry;
+use crate::ui::style;
+
+// How small each half of the column can be dragged.
+const SMALLEST_HISTORY: f32 = 135.0;
+const SMALLEST_REQUEST: f32 = 150.0;
+
+/// The history of sent requests, across the bottom of the space it is given.
+/// `&[Entry]` borrows the app's list to read it, without copying it.
+pub fn show(ui: &mut egui::Ui, entries: &[Entry]) {
+    let height: f32 = ui.available_height();
+
+    // A gap between the dividing line and the heading. `..` fills the other
+    // three sides from `ZERO`.
+    let gap: egui::Margin = egui::Margin {
+        top: style::SPACE,
+        ..egui::Margin::ZERO
+    };
+    let frame: egui::Frame = egui::Frame::new().inner_margin(gap);
+
+    let panel: egui::Panel = egui::Panel::bottom("history")
+        .frame(frame)
+        // The line above the panel can be dragged.
+        .resizable(true)
+        // Half to begin with. After that it stays where you drag it.
+        .default_size(height / 2.0)
+        .size_range(SMALLEST_HISTORY..=height - SMALLEST_REQUEST);
+
+    panel.show(ui, |ui| {
+        // Muted, like the section headings in Prune.
+        ui.weak("History");
+        draw_list(ui, entries);
+    });
+}
+
+fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
+    // The same box as the text areas: their background and the theme's border.
+    let frame: egui::Frame = egui::Frame::new()
+        .fill(ui.visuals().extreme_bg_color)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(ui.visuals().widgets.noninteractive.corner_radius)
+        .inner_margin(egui::Margin::symmetric(12, 6));
+
+    frame.show(ui, |ui| {
+        let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
+            .id_salt("history")
+            // Keeps the box full size, however few rows there are.
+            .auto_shrink(false);
+
+        scroll_area.show(ui, |ui| {
+            // Rows are shorter and closer together than in the rest of the app.
+            // `spacing_mut` changes this area only.
+            ui.spacing_mut().interact_size.y = 20.0;
+            ui.spacing_mut().item_spacing.y = 4.0;
+
+            if entries.is_empty() {
+                ui.weak("No requests yet");
+            }
+
+            // New entries go on the end of the list, so `rev` walks it
+            // backwards to show the newest first.
+            for entry in entries.iter().rev() {
+                draw_entry(ui, entry);
+            }
+        });
+    });
+}
+
+fn draw_entry(ui: &mut egui::Ui, entry: &Entry) {
+    ui.horizontal(|ui| {
+        // The method gets a fixed width, so the URLs line up.
+        let method_size: egui::Vec2 = egui::vec2(60.0, ui.spacing().interact_size.y);
+        let left_to_right: egui::Layout = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(method_size, left_to_right, |ui| {
+            ui.set_min_width(method_size.x);
+            ui.label(entry.method.as_str());
+        });
+
+        // The time goes against the far edge first, and the URL gets the space
+        // left between.
+        let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
+        ui.with_layout(right_to_left, |ui| {
+            // `%d %b` gives "24 Dec" and `%H:%M:%S` gives "21:05:33".
+            let sent_at: String = entry.sent_at.format("%d %b %H:%M:%S").to_string();
+            ui.weak(sent_at);
+
+            ui.with_layout(left_to_right, |ui| {
+                // Cut short with "…" if it doesn't fit. Hovering shows it all.
+                ui.add(egui::Label::new(&entry.url).truncate());
+            });
+        });
+    });
+}

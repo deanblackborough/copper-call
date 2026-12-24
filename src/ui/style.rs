@@ -4,7 +4,7 @@ use crate::ui::theme;
 
 // The space around and between things. egui measures in "points", which become
 // two pixels each on a Retina screen.
-const SPACE: i8 = 12;
+pub const SPACE: i8 = 12;
 
 /// Sets the colours and spacing for every widget. Called once, at startup.
 pub fn apply(context: &egui::Context) {
