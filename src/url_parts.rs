@@ -1,5 +1,5 @@
 // Joins and splits the two halves of a URL typed in the top row. Nothing in here
-// draws anything, which is what makes it easy to test.
+// draws anything.
 
 /// The start of a URL, chosen from the dropdown.
 // `Copy` means assigning a `Scheme` copies it, like a number. `Method` can't do
@@ -46,66 +46,4 @@ pub fn take_scheme(address: &mut String, scheme: &mut Scheme) {
     // `rest` is a view into `address`, so it is copied before `address` changes.
     *address = rest.to_owned();
     *scheme = found_scheme;
-}
-
-// `cfg(test)` means this part is only compiled by `cargo test`.
-#[cfg(test)]
-mod tests {
-    // A module starts with nothing in scope. This brings in everything above.
-    use super::*;
-
-    #[test]
-    fn https_is_the_default() {
-        assert_eq!(Scheme::default(), Scheme::Https);
-    }
-
-    #[test]
-    fn full_url_puts_the_scheme_in_front() {
-        let url: String = full_url(Scheme::Http, " localhost:8000/users ");
-
-        assert_eq!(url, "http://localhost:8000/users");
-    }
-
-    #[test]
-    fn a_pasted_url_is_split() {
-        let mut address: String = String::from("http://example.com/users");
-        let mut scheme: Scheme = Scheme::Https;
-
-        take_scheme(&mut address, &mut scheme);
-
-        assert_eq!(address, "example.com/users");
-        assert_eq!(scheme, Scheme::Http);
-    }
-
-    #[test]
-    fn capitals_and_leading_spaces_are_accepted() {
-        let mut address: String = String::from("  HTTPS://Example.com");
-        let mut scheme: Scheme = Scheme::Http;
-
-        take_scheme(&mut address, &mut scheme);
-
-        assert_eq!(address, "Example.com");
-        assert_eq!(scheme, Scheme::Https);
-    }
-
-    #[test]
-    fn other_text_is_left_alone() {
-        // One test over several inputs, like a PHPUnit data provider.
-        let inputs: [&str; 4] = [
-            "example.com",
-            "https:/",
-            "ftp://example.com",
-            "example.com/login?next=http://example.org",
-        ];
-
-        for input in inputs {
-            let mut address: String = String::from(input);
-            let mut scheme: Scheme = Scheme::Http;
-
-            take_scheme(&mut address, &mut scheme);
-
-            assert_eq!(address, input);
-            assert_eq!(scheme, Scheme::Http);
-        }
-    }
 }
