@@ -1,15 +1,16 @@
 use eframe::egui;
 
-use crate::client::Reply;
+use crate::client::CallState;
 use crate::ui::text_area;
 
-pub fn show(ui: &mut egui::Ui, result: Option<&Result<Reply, ureq::Error>>) {
-    // `Option` is something or nothing, `Result` is success or failure, and
-    // `match` will not compile until every case is handled.
-    match result {
-        None => show_text(ui, "Response", ""),
-        Some(Ok(reply)) => show_text(ui, &reply.status.to_string(), &reply.body),
-        Some(Err(error)) => show_text(ui, "Request failed", &error.to_string()),
+pub fn show(ui: &mut egui::Ui, call_state: &CallState) {
+    // `match` will not compile until every case is handled. The names in
+    // brackets take out the data that case carries, and `_` ignores it.
+    match call_state {
+        CallState::NotSent => show_text(ui, "Response", ""),
+        CallState::Waiting(_) => show_text(ui, "Waiting for a reply…", ""),
+        CallState::Replied(reply) => show_text(ui, &reply.status.to_string(), &reply.body),
+        CallState::Failed(message) => show_text(ui, "Request failed", message),
     }
 }
 

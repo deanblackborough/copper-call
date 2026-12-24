@@ -14,12 +14,12 @@ const METHODS: &[Method] = &[
 
 /// Draws the method selector, URL field and Call button in one row.
 /// Returns `true` when Call has just been clicked.
-pub fn show(ui: &mut egui::Ui, method: &mut Method, url: &mut String) -> bool {
+pub fn show(ui: &mut egui::Ui, method: &mut Method, url: &mut String, can_call: bool) -> bool {
     // `|ui| { ... }` is a closure. egui runs it to fill the row, and unlike a
     // plain function it can use `method` and `url` from the code around it.
     ui.horizontal(|ui| {
         draw_method_selector(ui, method);
-        draw_url_and_call_button(ui, url)
+        draw_url_and_call_button(ui, url, can_call)
     })
     .inner
 }
@@ -39,14 +39,16 @@ fn draw_method_selector(ui: &mut egui::Ui, selected: &mut Method) {
         });
 }
 
-fn draw_url_and_call_button(ui: &mut egui::Ui, url: &mut String) -> bool {
+fn draw_url_and_call_button(ui: &mut egui::Ui, url: &mut String, can_call: bool) -> bool {
     // Right to left, so the button takes its space first and the URL field
     // gets everything that is left.
     let layout: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
 
     ui.with_layout(layout, |ui| {
         // `clicked` is true only for the redraw in which the click happens.
-        let call_clicked: bool = ui.button("Call").clicked();
+        // A disabled button is greyed out and cannot be clicked.
+        let call_button: egui::Button<'_> = egui::Button::new("Call");
+        let call_clicked: bool = ui.add_enabled(can_call, call_button).clicked();
 
         // `url` is a `&mut String`, so typing changes the app's own text.
         let url_field: egui::TextEdit<'_> = egui::TextEdit::singleline(url)
