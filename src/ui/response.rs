@@ -1,7 +1,7 @@
 use eframe::egui;
 
 use crate::client::CallState;
-use crate::ui::text_area;
+use crate::ui::{tabs, text_area};
 
 /// The tabs above the response. The app keeps which one is selected, because
 /// egui draws everything afresh each time and remembers nothing of ours.
@@ -57,29 +57,15 @@ pub fn show(
 
 fn draw_tab_row(ui: &mut egui::Ui, selected_tab: &mut Tab, selected_format: &mut Format) {
     ui.horizontal(|ui| {
-        draw_tab(ui, selected_tab, Tab::Body, "Response");
-        draw_tab(ui, selected_tab, Tab::Headers, "Headers");
-        draw_tab(ui, selected_tab, Tab::Details, "Details");
+        tabs::show(ui, selected_tab, Tab::Body, "Response");
+        tabs::show(ui, selected_tab, Tab::Headers, "Headers");
+        tabs::show(ui, selected_tab, Tab::Details, "Details");
 
         // The formats only apply to the response body.
         if *selected_tab == Tab::Body {
             draw_format_choice(ui, selected_format);
         }
     });
-}
-
-fn draw_tab(ui: &mut egui::Ui, selected_tab: &mut Tab, tab: Tab, label: &str) {
-    // `*` follows the reference to the value it points at, to compare it.
-    let is_selected: bool = *selected_tab == tab;
-
-    // Filled even when not selected, and without a border, like Prune's tabs.
-    let button: egui::Button<'_> = egui::Button::selectable(is_selected, label)
-        .frame_when_inactive(true)
-        .stroke(egui::Stroke::NONE);
-
-    if ui.add(button).clicked() {
-        *selected_tab = tab;
-    }
 }
 
 fn draw_format_choice(ui: &mut egui::Ui, selected_format: &mut Format) {

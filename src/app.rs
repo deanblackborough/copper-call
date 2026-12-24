@@ -16,6 +16,7 @@ pub struct CopperCallApp {
     // `String` is text we own and can change. `&str` is only a view of text.
     address: String,
     request_body: String,
+    request_tab: request::Tab,
     client: Client,
     call_state: CallState,
     response_tab: response::Tab,
@@ -83,7 +84,7 @@ impl eframe::App for CopperCallApp {
         central_panel.show(ui, |ui| {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
-                request::show(left, &mut self.request_body);
+                request::show(left, &mut self.request_tab, &mut self.request_body);
                 response::show(
                     right,
                     &mut self.response_tab,
