@@ -6,10 +6,20 @@ mod ui;
 mod url_parts;
 
 use app::CopperCallApp;
+use eframe::egui;
 
 fn main() -> eframe::Result<()> {
     let app_name: &str = "Copper Call";
-    let native_options: eframe::NativeOptions = eframe::NativeOptions::default();
+
+    // The window can't be dragged smaller than this. Any narrower and the
+    // response tabs run into the Raw / JSON choice.
+    let viewport: egui::ViewportBuilder =
+        egui::ViewportBuilder::default().with_min_inner_size([750.0, 400.0]);
+    let native_options: eframe::NativeOptions = eframe::NativeOptions {
+        viewport,
+        // `..` fills every field not named here with its default value.
+        ..Default::default()
+    };
 
     // The function that builds our app. We hand it over without calling it:
     // eframe calls it once, when it is ready.
