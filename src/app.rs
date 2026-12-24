@@ -18,6 +18,7 @@ pub struct CopperCallApp {
     request_body: String,
     client: Client,
     call_state: CallState,
+    response_tab: response::Tab,
 }
 
 impl CopperCallApp {
@@ -82,7 +83,7 @@ impl eframe::App for CopperCallApp {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
                 request::show(left, &mut self.request_body);
-                response::show(right, &self.call_state);
+                response::show(right, &mut self.response_tab, &self.call_state);
             });
         });
     }
