@@ -1,11 +1,17 @@
 use eframe::egui;
 
+use crate::ui::theme;
+
 // The space around and between things. egui measures in "points", which become
 // two pixels each on a Retina screen.
 const SPACE: i8 = 12;
 
-/// Sets the spacing for every widget. Called once, at startup.
+/// Sets the colours and spacing for every widget. Called once, at startup.
 pub fn apply(context: &egui::Context) {
+    // Prune is a dark theme, so use it even when macOS is set to light.
+    context.set_theme(egui::Theme::Dark);
+    context.set_visuals_of(egui::Theme::Dark, theme::visuals());
+
     // egui keeps a light and a dark style; this changes both.
     context.all_styles_mut(|style| {
         // `f32::from` converts the number type. Rust never does that silently.
@@ -17,6 +23,8 @@ pub fn apply(context: &egui::Context) {
         style.spacing.button_padding = egui::vec2(12.0, 6.0);
         // The smallest height of anything you can click.
         style.spacing.interact_size.y = 30.0;
+        // How tall a dropdown's list can grow before it scrolls.
+        style.spacing.combo_height = 400.0;
     });
 }
 

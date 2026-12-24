@@ -20,8 +20,9 @@ pub fn show(
             .hint_text(hint)
             .desired_width(f32::INFINITY)
             .min_size(size)
-            // egui draws no background behind read-only text unless asked.
-            .background_color(ui.visuals().text_edit_bg_color());
+            // egui draws no background behind read-only text unless asked. Large
+            // areas take the darker shade, not the one for small fields.
+            .background_color(ui.visuals().extreme_bg_color);
         ui.add(text_edit);
     });
 }

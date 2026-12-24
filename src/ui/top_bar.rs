@@ -1,6 +1,8 @@
 use eframe::egui;
 use http::Method;
 
+use crate::ui::theme;
+
 // `&[Method]` is a "slice": a view of a list, with no length written in the type.
 const METHODS: &[Method] = &[
     Method::GET,
@@ -52,7 +54,8 @@ fn draw_url_and_call_button(ui: &mut egui::Ui, url: &mut String, can_call: bool)
     ui.with_layout(layout, |ui| {
         // `clicked` is true only for the redraw in which the click happens.
         // A disabled button is greyed out and cannot be clicked.
-        let call_button: egui::Button<'_> = egui::Button::new("Call");
+        // Filled like the main action in Prune.
+        let call_button: egui::Button<'_> = egui::Button::new("Call").fill(theme::ACCENT);
         let call_clicked: bool = ui.add_enabled(can_call, call_button).clicked();
 
         // `url` is a `&mut String`, so typing changes the app's own text.

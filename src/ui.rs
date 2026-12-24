@@ -4,4 +4,5 @@ pub mod request;
 pub mod response;
 pub mod style;
 mod text_area;
+mod theme;
 pub mod top_bar;
