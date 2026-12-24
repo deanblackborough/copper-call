@@ -3,6 +3,7 @@
 mod app;
 mod client;
 mod ui;
+mod url_parts;
 
 use app::CopperCallApp;
 

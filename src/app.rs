@@ -4,14 +4,17 @@ use http::Method;
 // `crate` means the top of this project, so this is `src/ui/` from anywhere.
 use crate::client::{CallState, Client};
 use crate::ui::{request, response, style, top_bar};
+use crate::url_parts::{self, Scheme};
 
 // `Default` builds the struct from each field's own default value: empty text,
-// and `GET` for a `Method`.
+// `GET` for a `Method` and `Https` for a `Scheme`.
 #[derive(Default)]
 pub struct CopperCallApp {
     method: Method,
+    scheme: Scheme,
+    // The URL without its scheme.
     // `String` is text we own and can change. `&str` is only a view of text.
-    url: String,
+    address: String,
     request_body: String,
     client: Client,
     call_state: CallState,
@@ -25,9 +28,10 @@ impl CopperCallApp {
         let wake_window = move || context.request_repaint();
 
         // The thread gets its own copies, so you can keep editing while it works.
+        let url: String = url_parts::full_url(self.scheme, &self.address);
         let receiver = self.client.send_in_background(
             self.method.clone(),
-            self.url.clone(),
+            url,
             self.request_body.clone(),
             wake_window,
         );
@@ -58,7 +62,13 @@ impl eframe::App for CopperCallApp {
         // What the closure returns comes back in the `inner` field.
         let call_clicked: bool = top_panel
             .show(ui, |ui| {
-                top_bar::show(ui, &mut self.method, &mut self.url, can_call)
+                top_bar::show(
+                    ui,
+                    &mut self.method,
+                    &mut self.scheme,
+                    &mut self.address,
+                    can_call,
+                )
             })
             .inner;
 
