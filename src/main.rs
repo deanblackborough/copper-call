@@ -1,3 +1,4 @@
 fn main() {
-    println!("Hello, world!");
+    let name = "Copper Call";
+    println!("Hello from {name}!");
 }
