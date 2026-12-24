@@ -32,6 +32,8 @@ fn create_app(
     let app: CopperCallApp = CopperCallApp {
         method: Method::GET,
         url: String::new(),
+        request_body: String::new(),
+        response_body: String::new(),
     };
 
     // `Ok` means "this worked". `Box::new` moves the app to the heap, where
@@ -43,6 +45,8 @@ struct CopperCallApp {
     method: Method,
     // `String` is text we own and can change. `&str` is only a view of text.
     url: String,
+    request_body: String,
+    response_body: String,
 }
 
 impl CopperCallApp {
@@ -87,6 +91,18 @@ impl CopperCallApp {
             ui.add(url_field);
         });
     }
+
+    fn draw_request_and_response(&mut self, ui: &mut egui::Ui) {
+        // Splits the space into two equal columns, and gives each its own name.
+        ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
+            draw_text_area(left, "request", "Request body", &mut self.request_body);
+
+            // A `&str` cannot be changed, so this area is read-only. Its text
+            // can still be selected and copied.
+            let mut response: &str = &self.response_body;
+            draw_text_area(right, "response", "Response", &mut response);
+        });
+    }
 }
 
 // `impl Trait for Type` supplies what the `eframe::App` trait requires of us.
@@ -102,8 +118,32 @@ impl eframe::App for CopperCallApp {
         top_bar.show(ui, |ui| self.draw_top_bar(ui));
 
         let central_panel: egui::CentralPanel = egui::CentralPanel::default();
-        central_panel.show(ui, draw_contents);
+        central_panel.show(ui, |ui| self.draw_request_and_response(ui));
     }
 }
 
-fn draw_contents(_ui: &mut egui::Ui) {}
+/// A scrolling text area that fills the space it is given.
+fn draw_text_area(
+    ui: &mut egui::Ui,
+    id: &str,
+    hint: &'static str,
+    // Accepts any type with the `TextBuffer` trait, so one function serves both
+    // the editable area and the read-only one.
+    text: &mut dyn egui::TextBuffer,
+) {
+    // `Vec2` is a pair of numbers, here the width and height still free.
+    let size: egui::Vec2 = ui.available_size();
+
+    // Each scroll area needs its own id, or egui cannot tell them apart.
+    let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical().id_salt(id);
+
+    scroll_area.show(ui, |ui| {
+        let text_area: egui::TextEdit<'_> = egui::TextEdit::multiline(text)
+            .hint_text(hint)
+            .desired_width(f32::INFINITY)
+            .min_size(size)
+            // egui draws no background behind read-only text unless asked.
+            .background_color(ui.visuals().text_edit_bg_color());
+        ui.add(text_area);
+    });
+}
