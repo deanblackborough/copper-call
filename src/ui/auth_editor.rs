@@ -5,8 +5,19 @@ use crate::header_rows::HeaderRow;
 use crate::ui::request::Form;
 use crate::ui::theme;
 
-/// The Bearer token field.
+/// The Auth tab.
 pub fn show(ui: &mut egui::Ui, form: &mut Form) {
+    // Scrolls, as the Headers tab does, so that when there isn't room for it
+    // all it doesn't run into the history below.
+    let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
+        .id_salt("request_auth")
+        .auto_shrink(false);
+
+    scroll_area.show(ui, |ui| draw_token_fields(ui, form));
+}
+
+/// The Bearer token field and what goes with it.
+fn draw_token_fields(ui: &mut egui::Ui, form: &mut Form) {
     ui.label("Bearer token");
 
     ui.horizontal(|ui| {

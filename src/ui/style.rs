@@ -6,7 +6,11 @@ use crate::ui::theme;
 // two pixels each on a Retina screen.
 pub const SPACE: i8 = 12;
 
-/// Sets the colours and spacing for every widget. Called once, at startup.
+// Added to each of egui's text sizes, which makes its usual 13 points 14.
+const BIGGER_TEXT: f32 = 1.0;
+
+/// Sets the colours, text sizes and spacing for every widget. Called once, at
+/// startup.
 pub fn apply(context: &egui::Context) {
     // Prune is a dark theme, so use it even when macOS is set to light.
     context.set_theme(egui::Theme::Dark);
@@ -14,6 +18,12 @@ pub fn apply(context: &egui::Context) {
 
     // egui keeps a light and a dark style; this changes both.
     context.all_styles_mut(|style| {
+        // All text takes its size from one of a few named "text styles", such
+        // as body or button. `values_mut` lends out each one to be changed.
+        for font in style.text_styles.values_mut() {
+            font.size += BIGGER_TEXT;
+        }
+
         // `f32::from` converts the number type. Rust never does that silently.
         let gap: f32 = f32::from(SPACE);
 
