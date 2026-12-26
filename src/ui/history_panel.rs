@@ -1,4 +1,6 @@
 use eframe::egui;
+use eframe::egui::scroll_area::ScrollBarVisibility;
+use eframe::egui::style::ScrollStyle;
 use http::StatusCode;
 
 use crate::history::{Entry, Outcome};
@@ -46,10 +48,15 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
         .inner_margin(egui::Margin::symmetric(12, 6));
 
     frame.show(ui, |ui| {
+        // Before the scroll area is made, because it draws its bar with the
+        // style of the `ui` around it.
+        style_scroll_bar(ui);
+
         let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
             .id_salt("history")
             // Keeps the box full size, however few rows there are.
-            .auto_shrink(false);
+            .auto_shrink(false)
+            .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible);
 
         scroll_area.show(ui, |ui| {
             // Rows are shorter and closer together than in the rest of the app.
@@ -68,6 +75,18 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
             }
         });
     });
+}
+
+/// Changes how the scroll bar looks in this `ui` and the ones inside it.
+fn style_scroll_bar(ui: &mut egui::Ui) {
+    // egui's usual bar floats over the content and is hidden until the mouse is
+    // near. A "solid" one has a strip of its own.
+    ui.spacing_mut().scroll = ScrollStyle::solid();
+
+    // The handle takes its colour from a widget's fill. The buttons' fill barely
+    // shows on this box, so use lighter Prune colours: at rest, then hovered.
+    ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
+    ui.visuals_mut().widgets.hovered.bg_fill = theme::ACCENT;
 }
 
 fn draw_entry(ui: &mut egui::Ui, entry: &Entry) {
