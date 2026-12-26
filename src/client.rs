@@ -66,22 +66,41 @@ pub enum CallState {
 }
 
 impl CallState {
-    /// Moves on from `Waiting` if the other thread has answered.
-    pub fn check_for_reply(&mut self) {
-        // `if let` is a `match` that only cares about one case.
-        if let CallState::Waiting(receiver) = self {
-            // `try_recv` looks in the channel and returns at once, full or empty.
-            match receiver.try_recv() {
-                Ok(Ok(reply)) => *self = CallState::Replied(Box::new(reply)),
-                Ok(Err(error)) => *self = CallState::Failed(error.to_string()),
-                Err(TryRecvError::Empty) => {}
-                // The thread ended without answering, so stop waiting.
-                Err(TryRecvError::Disconnected) => {
-                    *self = CallState::Failed("The request stopped unexpectedly".to_string());
-                }
+    /// Moves on from `Waiting` if the other thread has answered. Hands back the
+    /// reply only on the one occasion that it has just arrived.
+    pub fn check_for_reply(&mut self) -> Option<&Reply> {
+        // `let ... else` leaves the function unless we are waiting.
+        let CallState::Waiting(receiver) = self else {
+            return None;
+        };
+
+        // `try_recv` looks in the channel and returns at once, full or empty.
+        match receiver.try_recv() {
+            Ok(Ok(reply)) => *self = CallState::Replied(Box::new(reply)),
+            Ok(Err(error)) => *self = CallState::Failed(error.to_string()),
+            Err(TryRecvError::Empty) => {}
+            // The thread ended without answering, so stop waiting.
+            Err(TryRecvError::Disconnected) => {
+                *self = CallState::Failed("The request stopped unexpectedly".to_string());
             }
         }
+
+        if let CallState::Replied(reply) = self {
+            Some(reply)
+        } else {
+            None
+        }
     }
+}
+
+/// What the request body is, which decides the headers sent with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BodyFormat {
+    // Sent as typed, with no `Content-Type`, and any reply is welcome.
+    #[default]
+    Raw,
+    // Says that the body is JSON, and asks for JSON back.
+    Json,
 }
 
 /// Sends requests. Keeping one of these lets `ureq` reuse open connections.
@@ -123,6 +142,7 @@ impl Client {
         method: Method,
         url: String,
         body: String,
+        format: BodyFormat,
         // A function to call once the answer is in. `Send` means it is safe to
         // hand to another thread, `'static` that it borrows nothing temporary.
         when_done: impl FnOnce() + Send + 'static,
@@ -134,7 +154,7 @@ impl Client {
         // `move` gives the new thread ownership of everything the closure uses,
         // because it may still be running after this function has returned.
         thread::spawn(move || {
-            let result: Result<Reply, ureq::Error> = client.send(&method, &url, &body);
+            let result: Result<Reply, ureq::Error> = client.send(&method, &url, &body, format);
 
             // This fails only if nobody is listening any more, which is fine.
             let _ = sender.send(result);
@@ -145,10 +165,16 @@ impl Client {
     }
 
     /// Sends a request and waits until the whole reply has arrived.
-    fn send(&self, method: &Method, url: &str, body: &str) -> Result<Reply, ureq::Error> {
+    fn send(
+        &self,
+        method: &Method,
+        url: &str,
+        body: &str,
+        format: BodyFormat,
+    ) -> Result<Reply, ureq::Error> {
         let mut builder: http::request::Builder = Request::builder().method(method).uri(url);
 
-        let our_headers: HeaderMap = our_headers();
+        let our_headers: HeaderMap = our_headers(format, body);
         for (name, value) in &our_headers {
             builder = builder.header(name, value);
         }
@@ -241,12 +267,22 @@ fn read_content(
 
 /// The headers we set on every request. Left alone, `ureq` would add its own,
 /// and we could not say what had been sent.
-fn our_headers() -> HeaderMap {
+fn our_headers(format: BodyFormat, body: &str) -> HeaderMap {
+    let accept: &'static str = match format {
+        BodyFormat::Raw => "*/*",
+        BodyFormat::Json => "application/json",
+    };
+
     let mut headers: HeaderMap = HeaderMap::new();
     headers.insert(header::USER_AGENT, HeaderValue::from_static(USER_AGENT));
-    headers.insert(header::ACCEPT, HeaderValue::from_static("*/*"));
+    headers.insert(header::ACCEPT, HeaderValue::from_static(accept));
     // Says that we can take a gzipped reply. `unpack` is what makes that true.
     headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
+    // It describes the body, so it is only sent when there is one.
+    if format == BodyFormat::Json && !body.is_empty() {
+        let json: HeaderValue = HeaderValue::from_static("application/json");
+        headers.insert(header::CONTENT_TYPE, json);
+    }
     headers
 }
 

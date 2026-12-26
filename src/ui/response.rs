@@ -1,4 +1,5 @@
 use eframe::egui;
+use http::{HeaderMap, header};
 
 use crate::client::{CallState, Content, Reply};
 use crate::ui::{reply_text, tabs, text_area};
@@ -23,6 +24,36 @@ pub enum Format {
     // The same as `Tidy` until it gets a view of its own.
     #[default]
     Json,
+}
+
+impl Format {
+    /// The view that suits a reply, going by its `Content-Type`.
+    pub fn suiting(headers: &HeaderMap) -> Format {
+        let content_type: &str = headers
+            .get(header::CONTENT_TYPE)
+            // `and_then` runs only if there is a header, and may itself give
+            // `None`, here when the value isn't plain text.
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+
+        // `text/html; charset=utf-8` is of the kind `text/html`.
+        let kind: String = content_type
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+
+        // A `+json` or `+xml` ending marks a special sort of JSON or XML, such
+        // as `application/problem+json`.
+        if kind.ends_with("/json") || kind.ends_with("+json") {
+            Format::Json
+        } else if kind == "text/html" || kind.ends_with("/xml") || kind.ends_with("+xml") {
+            Format::Tidy
+        } else {
+            Format::Raw
+        }
+    }
 }
 
 pub fn show(

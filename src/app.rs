@@ -2,7 +2,7 @@ use eframe::egui;
 use http::Method;
 
 // `crate` means the top of this project, so this is `src/ui/` from anywhere.
-use crate::client::{CallState, Client};
+use crate::client::{BodyFormat, CallState, Client};
 use crate::history::{History, Outcome};
 use crate::ui::{history_panel, request, response, style, top_bar};
 use crate::url_parts::{self, Scheme};
@@ -17,6 +17,7 @@ pub struct CopperCallApp {
     // `String` is text we own and can change. `&str` is only a view of text.
     address: String,
     request_body: String,
+    request_format: BodyFormat,
     request_tab: request::Tab,
     client: Client,
     call_state: CallState,
@@ -45,6 +46,7 @@ impl CopperCallApp {
             self.method.clone(),
             url,
             self.request_body.clone(),
+            self.request_format,
             wake_window,
         );
         self.call_state = CallState::Waiting(receiver);
@@ -65,7 +67,10 @@ impl eframe::App for CopperCallApp {
     /// eframe calls this before each redraw. It is the place for work that is
     /// not drawing.
     fn logic(&mut self, _context: &egui::Context, _frame: &mut eframe::Frame) {
-        self.call_state.check_for_reply();
+        // Each new reply picks the view that suits it. You can still click another.
+        if let Some(reply) = self.call_state.check_for_reply() {
+            self.response_format = response::Format::suiting(&reply.reply_headers);
+        }
 
         // Once the call has ended, the history notes how. On later frames there
         // is nothing left waiting, so this changes nothing.
@@ -124,7 +129,12 @@ impl eframe::App for CopperCallApp {
                     ..egui::Margin::ZERO
                 };
                 egui::Frame::new().inner_margin(gap_below).show(left, |ui| {
-                    request::show(ui, &mut self.request_tab, &mut self.request_body);
+                    request::show(
+                        ui,
+                        &mut self.request_tab,
+                        &mut self.request_format,
+                        &mut self.request_body,
+                    );
                 });
                 response::show(
                     right,
