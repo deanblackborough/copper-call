@@ -11,6 +11,8 @@ use ureq::tls::{RootCerts, TlsConfig};
 // `get_redirect_history` to a response.
 use ureq::{Agent, Body, ResponseExt};
 
+use crate::tidy;
+
 // `env!` reads these from `Cargo.toml` while compiling, giving "copper-call/0.1.0".
 const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
 
@@ -38,6 +40,8 @@ pub struct Reply {
 pub enum Content {
     Read {
         text: String,
+        // For the Tidy view. `None` if there is nothing we know how to tidy.
+        tidied: Option<String>,
         // The size as it arrived, and once unpacked.
         received_bytes: usize,
         unpacked_bytes: usize,
@@ -55,7 +59,9 @@ pub enum CallState {
     NotSent,
     // Holds our end of the channel the reply will arrive on.
     Waiting(Receiver<Result<Reply, ureq::Error>>),
-    Replied(Reply),
+    // An `enum` is as big as its biggest case. A `Box` keeps the reply on the
+    // heap, so this case only holds a pointer to it.
+    Replied(Box<Reply>),
     Failed(String),
 }
 
@@ -66,7 +72,7 @@ impl CallState {
         if let CallState::Waiting(receiver) = self {
             // `try_recv` looks in the channel and returns at once, full or empty.
             match receiver.try_recv() {
-                Ok(Ok(reply)) => *self = CallState::Replied(reply),
+                Ok(Ok(reply)) => *self = CallState::Replied(Box::new(reply)),
                 Ok(Err(error)) => *self = CallState::Failed(error.to_string()),
                 Err(TryRecvError::Empty) => {}
                 // The thread ended without answering, so stop waiting.
@@ -219,10 +225,15 @@ fn read_content(
     // Noted now, because `unpack` takes ownership of the bytes.
     let received_bytes: usize = received.len();
     let unpacked: Vec<u8> = unpack(headers, received)?;
+    // Bytes that are not valid UTF-8 are shown as "�".
+    let text: String = String::from_utf8_lossy(&unpacked).into_owned();
+    // Done here, once, on the background thread. The window is redrawn often,
+    // and a big reply takes a moment to tidy.
+    let tidied: Option<String> = tidy::tidy(&text);
 
     Ok(Content::Read {
-        // Bytes that are not valid UTF-8 are shown as "�".
-        text: String::from_utf8_lossy(&unpacked).into_owned(),
+        text,
+        tidied,
         received_bytes,
         unpacked_bytes: unpacked.len(),
     })

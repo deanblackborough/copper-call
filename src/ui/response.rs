@@ -13,10 +13,14 @@ pub enum Tab {
     Details,
 }
 
-/// How the response body is to be shown. Choosing one does nothing yet.
+/// How the response body is to be shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Format {
+    // Exactly what the server wrote.
     Raw,
+    // With line breaks and indents.
+    Tidy,
+    // The same as `Tidy` until it gets a view of its own.
     #[default]
     Json,
 }
@@ -33,7 +37,10 @@ pub fn show(
     let (status, body): (String, &str) = match call_state {
         CallState::NotSent => (String::new(), ""),
         CallState::Waiting(_) => (String::from("Waiting for a reply…"), ""),
-        CallState::Replied(reply) => (reply.status.to_string(), body_text(&reply.content)),
+        CallState::Replied(reply) => (
+            reply.status.to_string(),
+            body_text(&reply.content, *selected_format),
+        ),
         CallState::Failed(message) => (String::from("Request failed"), message),
     };
 
@@ -78,6 +85,7 @@ fn draw_format_choice(ui: &mut egui::Ui, selected_format: &mut Format) {
         // Each is filled in while `selected_format` equals its value, and
         // clicking it stores that value.
         ui.radio_value(selected_format, Format::Json, "JSON");
+        ui.radio_value(selected_format, Format::Tidy, "Tidy");
         ui.radio_value(selected_format, Format::Raw, "Raw");
     });
 }
@@ -112,10 +120,15 @@ fn draw_body(ui: &mut egui::Ui, body: &str) {
     text_area::show(ui, "response", "", &mut read_only_body);
 }
 
-fn body_text(content: &Content) -> &str {
+fn body_text(content: &Content, format: Format) -> &str {
     match content {
         // `..` ignores the other fields.
-        Content::Read { text, .. } => text,
+        Content::Read { text, tidied, .. } => match format {
+            Format::Raw => text,
+            // `as_deref` looks inside the `Option<String>` as an `Option<&str>`.
+            // With nothing tidied, the text is shown as it is.
+            Format::Tidy | Format::Json => tidied.as_deref().unwrap_or(text),
+        },
         Content::TooLarge => "The reply is larger than 10 MB, so it isn't shown.",
     }
 }

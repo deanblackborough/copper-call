@@ -104,6 +104,7 @@ fn size_lines(content: &Content) -> String {
             received_bytes,
             unpacked_bytes,
             text: _,
+            tidied: _,
         } => format!(
             "received: {}\nunpacked: {}",
             size_text(*received_bytes),

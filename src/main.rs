@@ -3,6 +3,7 @@
 mod app;
 mod client;
 mod history;
+mod tidy;
 mod ui;
 mod url_parts;
 
@@ -12,10 +13,11 @@ use eframe::egui;
 fn main() -> eframe::Result<()> {
     let app_name: &str = "Copper Call";
 
-    // The window can't be dragged smaller than this. Any narrower and the
-    // response tabs run into the Raw / JSON choice.
-    let viewport: egui::ViewportBuilder =
-        egui::ViewportBuilder::default().with_min_inner_size([750.0, 400.0]);
+    // The window can't be dragged smaller than the second size. Any narrower and
+    // the response tabs run into the Raw / Tidy / JSON choice.
+    let viewport: egui::ViewportBuilder = egui::ViewportBuilder::default()
+        .with_inner_size([880.0, 600.0])
+        .with_min_inner_size([880.0, 400.0]);
     let native_options: eframe::NativeOptions = eframe::NativeOptions {
         viewport,
         // `..` fills every field not named here with its default value.

@@ -1,0 +1,245 @@
+// Adds line breaks and indents to JSON, HTML and XML, for the Tidy view. Nothing
+// in here draws anything.
+
+const INDENT: &str = "  ";
+
+// Stop indenting here, so that a strange page can't make the text enormous.
+const DEEPEST: usize = 40;
+
+// HTML elements that never have a closing tag, so nothing goes inside them.
+const VOID: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+    "wbr",
+];
+
+// HTML elements that are often left unclosed, and end when the next one starts.
+const SIBLINGS: &[&str] = &["dd", "dt", "li", "option", "p", "td", "th", "tr"];
+
+// Elements whose contents are not markup, or whose spacing matters.
+const VERBATIM: &[&str] = &["script", "style", "pre", "textarea"];
+
+/// One part of an HTML or XML document.
+// `'a` is a "lifetime". Each piece is a view into the document, not a copy, and
+// this promises the compiler that a piece won't outlive the text it looks at.
+#[derive(Clone, Copy)]
+enum Piece<'a> {
+    Open(&'a str),
+    Close(&'a str),
+    // A tag with nothing inside: `<br/>`, a comment or a doctype.
+    Single(&'a str),
+    Text(&'a str),
+    // The inside of a `<script>` and the like, left exactly as it was.
+    Verbatim(&'a str),
+}
+
+/// A readable copy of `text`, or `None` if it isn't something we can tidy.
+pub fn tidy(text: &str) -> Option<String> {
+    // Some files start with an invisible "byte order mark".
+    let text: &str = text.trim_start_matches('\u{feff}').trim();
+
+    // The first character says what kind of document this is. `?` gives up with
+    // `None` if there is no first character.
+    match text.chars().next()? {
+        '{' | '[' => tidy_json(text),
+        '<' => Some(tidy_markup(text)),
+        _ => None,
+    }
+}
+
+/// `None` if the text turns out not to be valid JSON.
+fn tidy_json(text: &str) -> Option<String> {
+    // A `Value` holds any JSON, like the result of PHP's `json_decode`.
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    serde_json::to_string_pretty(&value).ok()
+}
+
+/// Puts each tag on its own line, indented by how many elements it is inside.
+fn tidy_markup(text: &str) -> String {
+    let pieces: Vec<Piece<'_>> = split_markup(text);
+    // XML has no void elements: a `<link>` in a feed does have contents.
+    let is_xml: bool = text.starts_with("<?xml");
+
+    let mut output: String = String::new();
+    // The names of the elements we are inside, outermost first.
+    let mut inside: Vec<String> = Vec::new();
+    let mut index: usize = 0;
+
+    while index < pieces.len() {
+        match pieces[index] {
+            Piece::Open(tag) => {
+                let name: String = tag_name(tag);
+
+                // A second `<li>` sits beside the first, not inside it.
+                if !is_xml && inside.last() == Some(&name) && SIBLINGS.contains(&name.as_str()) {
+                    inside.pop();
+                }
+
+                // Keeps `<title>Home</title>` and `<td></td>` on one line.
+                if let Some((line, used)) = one_line(tag, &name, &pieces[index + 1..]) {
+                    add_line(&mut output, inside.len(), &line);
+                    index += 1 + used;
+                    continue;
+                }
+
+                add_line(&mut output, inside.len(), tag);
+                let is_void: bool = !is_xml && VOID.contains(&name.as_str());
+                if !is_void && inside.len() < DEEPEST {
+                    inside.push(name);
+                }
+            }
+            Piece::Close(tag) => {
+                // HTML lets some elements go unclosed, so go back to where this
+                // one began, which drops any left open inside it.
+                let name: String = tag_name(tag);
+                // `rposition` searches from the end.
+                if let Some(depth) = inside.iter().rposition(|open| *open == name) {
+                    inside.truncate(depth);
+                }
+                add_line(&mut output, inside.len(), tag);
+            }
+            Piece::Single(tag) => add_line(&mut output, inside.len(), tag),
+            Piece::Text(words) => {
+                for line in words.lines() {
+                    add_line(&mut output, inside.len(), line.trim());
+                }
+            }
+            Piece::Verbatim(contents) => add_line(&mut output, 0, contents),
+        }
+        index += 1;
+    }
+
+    output
+}
+
+/// If an element holds nothing, or one short run of text, gives the whole of it
+/// as one line, with how many of the following pieces that used up.
+fn one_line(open: &str, name: &str, following: &[Piece<'_>]) -> Option<(String, usize)> {
+    // These are "slice patterns": they match on the first few items of a list.
+    match following {
+        [Piece::Close(close), ..] if tag_name(close) == name => Some((format!("{open}{close}"), 1)),
+        // `|` here takes either kind of piece, naming what is in it `words`.
+        [
+            Piece::Text(words) | Piece::Verbatim(words),
+            Piece::Close(close),
+            ..,
+        ] if tag_name(close) == name && !words.contains('\n') => {
+            Some((format!("{open}{words}{close}"), 2))
+        }
+        _ => None,
+    }
+}
+
+fn add_line(output: &mut String, depth: usize, line: &str) {
+    output.push_str(&INDENT.repeat(depth));
+    output.push_str(line);
+    output.push('\n');
+}
+
+/// `<A href="/">` and `</a>` both give `a`.
+fn tag_name(tag: &str) -> String {
+    tag.trim_start_matches(['<', '/'])
+        .split(|character: char| character.is_whitespace() || character == '/' || character == '>')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+/// Cuts a document into tags and the text between them.
+fn split_markup(text: &str) -> Vec<Piece<'_>> {
+    // For finding closing tags in any case. Only ASCII letters change, so every
+    // position is the same as in `text`.
+    let lower: String = text.to_ascii_lowercase();
+    let mut pieces: Vec<Piece<'_>> = Vec::new();
+    let mut position: usize = 0;
+
+    while position < text.len() {
+        // `&text[position..]` is a view from `position` to the end.
+        let rest: &str = &text[position..];
+
+        if !starts_a_tag(rest) {
+            let length: usize = text_length(rest);
+            let words: &str = rest[..length].trim();
+            if !words.is_empty() {
+                pieces.push(Piece::Text(words));
+            }
+            position += length;
+            continue;
+        }
+
+        let length: usize = if rest.starts_with("<!--") {
+            length_through(rest, "-->")
+        } else if rest.starts_with("<![CDATA[") {
+            length_through(rest, "]]>")
+        } else {
+            tag_length(rest)
+        };
+        let tag: &str = &rest[..length];
+        position += length;
+
+        if tag.starts_with("</") {
+            pieces.push(Piece::Close(tag));
+        } else if tag.starts_with("<!") || tag.starts_with("<?") || tag.ends_with("/>") {
+            pieces.push(Piece::Single(tag));
+        } else {
+            pieces.push(Piece::Open(tag));
+
+            let name: String = tag_name(tag);
+            if VERBATIM.contains(&name.as_str()) {
+                // Everything up to its closing tag is one piece, `<` and all.
+                let closing: String = format!("</{name}");
+                let end: usize = lower[position..]
+                    .find(&closing)
+                    .map_or(text.len(), |found| position + found);
+                let contents: &str = text[position..end].trim_matches(['\r', '\n']);
+                if !contents.trim().is_empty() {
+                    pieces.push(Piece::Verbatim(contents));
+                }
+                position = end;
+            }
+        }
+    }
+
+    pieces
+}
+
+/// A `<` only begins a tag if a name, `/`, `!` or `?` comes next. So the one in
+/// `a < b` is just text.
+fn starts_a_tag(text: &str) -> bool {
+    let mut characters = text.chars();
+    characters.next() == Some('<')
+        && characters
+            .next()
+            .is_some_and(|next| next.is_ascii_alphabetic() || matches!(next, '/' | '!' | '?'))
+}
+
+/// How many bytes of text there are before the next tag.
+fn text_length(text: &str) -> usize {
+    text.match_indices('<')
+        .map(|(index, _)| index)
+        .find(|&index| index > 0 && starts_a_tag(&text[index..]))
+        .unwrap_or(text.len())
+}
+
+/// How many bytes there are up to and including `end`, or all of them.
+fn length_through(text: &str, end: &str) -> usize {
+    text.find(end).map_or(text.len(), |found| found + end.len())
+}
+
+/// How many bytes the tag takes. A `>` inside quotes doesn't end it.
+fn tag_length(tag: &str) -> usize {
+    // The quote mark we are inside, if any.
+    let mut quote: Option<char> = None;
+
+    // `char_indices` gives each character with its position in bytes.
+    for (index, character) in tag.char_indices() {
+        match quote {
+            Some(opened) if character == opened => quote = None,
+            Some(_) => {}
+            None if character == '"' || character == '\'' => quote = Some(character),
+            None if character == '>' => return index + 1,
+            None => {}
+        }
+    }
+
+    tag.len()
+}
