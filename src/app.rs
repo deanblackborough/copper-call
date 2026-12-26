@@ -49,6 +49,15 @@ impl CopperCallApp {
         );
         self.call_state = CallState::Waiting(receiver);
     }
+
+    /// Puts a method and URL from the history into the top bar. Nothing is sent.
+    fn load(&mut self, method: Method, url: String) {
+        self.method = method;
+        self.address = url;
+        // Moves the `https://` or `http://` out of the text and into the
+        // dropdown, the same as when you paste a whole URL.
+        url_parts::take_scheme(&mut self.address, &mut self.scheme);
+    }
 }
 
 // `impl Trait for Type` supplies what the `eframe::App` trait requires of us.
@@ -102,7 +111,12 @@ impl eframe::App for CopperCallApp {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
                 // A panel claims its space first, so this goes before the request.
-                history_panel::show(left, self.history.entries());
+                let chosen: Option<(Method, String)> =
+                    history_panel::show(left, self.history.entries());
+                // Runs only when `chosen` holds a value, and names its two parts.
+                if let Some((method, url)) = chosen {
+                    self.load(method, url);
+                }
 
                 // The margin keeps the request clear of the line below it.
                 let gap_below: egui::Margin = egui::Margin {

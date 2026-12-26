@@ -1,7 +1,7 @@
 use eframe::egui;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::style::ScrollStyle;
-use http::StatusCode;
+use http::{Method, StatusCode};
 
 use crate::history::{Entry, Outcome};
 use crate::ui::{style, theme};
@@ -12,8 +12,9 @@ const SMALLEST_HISTORY: f32 = 135.0;
 const SMALLEST_REQUEST: f32 = 150.0;
 
 /// The history of sent requests, across the bottom of the space it is given.
-/// `&[Entry]` borrows the app's list to read it, without copying it.
-pub fn show(ui: &mut egui::Ui, entries: &[Entry]) {
+/// `&[Entry]` borrows the app's list to read it, without copying it. When a row
+/// is clicked, hands back a copy of its method and URL.
+pub fn show(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
     let height: f32 = ui.available_height();
 
     // A gap between the dividing line and the heading. `..` fills the other
@@ -32,14 +33,19 @@ pub fn show(ui: &mut egui::Ui, entries: &[Entry]) {
         .default_size(height / 2.0)
         .size_range(SMALLEST_HISTORY..=height - SMALLEST_REQUEST);
 
-    panel.show(ui, |ui| {
-        // Muted, like the section headings in Prune.
-        ui.weak("History");
-        draw_list(ui, entries);
-    });
+    // What the closure returns comes back in the `inner` field.
+    panel
+        .show(ui, |ui| {
+            // Muted, like the section headings in Prune.
+            ui.weak("History");
+            draw_list(ui, entries)
+        })
+        .inner
 }
 
-fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
+fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
+    let mut clicked: Option<(Method, String)> = None;
+
     // The same box as the text areas: their background and the theme's border.
     let frame: egui::Frame = egui::Frame::new()
         .fill(ui.visuals().extreme_bg_color)
@@ -63,6 +69,9 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
             // `spacing_mut` changes this area only.
             ui.spacing_mut().interact_size.y = 20.0;
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+            // egui lets you select a label's text with the mouse, which would
+            // take the clicks meant for the row.
+            ui.style_mut().interaction.selectable_labels = false;
 
             if entries.is_empty() {
                 ui.weak("No requests yet");
@@ -71,10 +80,17 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
             // The most recently sent is at the end of the list, so `rev` walks
             // it backwards to show the newest first.
             for entry in entries.iter().rev() {
-                draw_entry(ui, entry);
+                if draw_entry(ui, entry) {
+                    // A closure can change a variable from outside it, with no
+                    // equivalent of PHP's `use (&$clicked)`. The list is only
+                    // borrowed, so these are copies.
+                    clicked = Some((entry.method.clone(), entry.url.clone()));
+                }
             }
         });
     });
+
+    clicked
 }
 
 /// Changes how the scroll bar looks in this `ui` and the ones inside it.
@@ -89,7 +105,35 @@ fn style_scroll_bar(ui: &mut egui::Ui) {
     ui.visuals_mut().widgets.hovered.bg_fill = theme::ACCENT;
 }
 
-fn draw_entry(ui: &mut egui::Ui, entry: &Entry) {
+/// Draws one row, and answers whether it was clicked.
+fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> bool {
+    // A `ui` that notices clicks anywhere inside it, not only on its text.
+    let clickable: egui::UiBuilder = egui::UiBuilder::new().sense(egui::Sense::click());
+
+    let row: egui::InnerResponse<()> = ui.scope_builder(clickable, |ui| {
+        // egui knows this from the frame before, so it can be asked before the
+        // row is drawn.
+        let background: egui::Color32 = if ui.response().hovered() {
+            // The buttons' hover colour.
+            ui.visuals().widgets.hovered.weak_bg_fill
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+
+        let frame: egui::Frame = egui::Frame::new()
+            .fill(background)
+            .corner_radius(4)
+            .inner_margin(egui::Margin::symmetric(4, 0));
+
+        frame.show(ui, |ui| draw_columns(ui, entry));
+    });
+
+    row.response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+fn draw_columns(ui: &mut egui::Ui, entry: &Entry) {
     ui.horizontal(|ui| {
         // The method gets a fixed width, so the URLs line up.
         let method_size: egui::Vec2 = egui::vec2(60.0, ui.spacing().interact_size.y);
