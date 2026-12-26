@@ -92,6 +92,59 @@ impl History {
         &self.entries
     }
 
+    /// Past URLs that have `typed` in them, ignoring their scheme and the case
+    /// of the letters. Those that start with it come first, and the latest used
+    /// first among each. `current`, the URL as it stands, is left out.
+    pub fn urls_matching(&self, typed: &str, current: &str, limit: usize) -> Vec<String> {
+        let typed: String = typed.trim().to_ascii_lowercase();
+        if typed.is_empty() {
+            return Vec::new();
+        }
+
+        // These borrow the URLs, so only the ones handed back are copied.
+        let mut starting: Vec<&str> = Vec::new();
+        let mut containing: Vec<&str> = Vec::new();
+
+        // Newest first.
+        for entry in self.entries.iter().rev() {
+            // Nothing found from here on could make it into the answer.
+            if starting.len() == limit {
+                break;
+            }
+
+            let url: &str = &entry.url;
+            if url == current {
+                continue;
+            }
+            // `map_or` gives the first value for `None`, and otherwise what the
+            // closure makes of what is inside.
+            let after_scheme: String = url
+                .split_once("://")
+                .map_or(url, |(_, rest)| rest)
+                .to_ascii_lowercase();
+
+            let list: &mut Vec<&str> = if after_scheme.starts_with(&typed) {
+                &mut starting
+            } else if containing.len() < limit && after_scheme.contains(&typed) {
+                &mut containing
+            } else {
+                continue;
+            };
+            // A URL sent with two methods is in the history twice.
+            if !list.contains(&url) {
+                list.push(url);
+            }
+        }
+
+        // `chain` walks one list and then the other.
+        starting
+            .into_iter()
+            .chain(containing)
+            .take(limit)
+            .map(str::to_string)
+            .collect()
+    }
+
     /// What has gone wrong with the file, if anything.
     pub fn problem(&self) -> Option<&str> {
         // `as_deref` lends the text inside as a `&str`, without copying it.

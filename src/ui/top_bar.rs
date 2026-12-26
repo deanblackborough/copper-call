@@ -1,7 +1,9 @@
 use eframe::egui;
 use http::Method;
 
+use crate::history::History;
 use crate::ui::theme;
+use crate::ui::url_suggestions::{self, Suggestions};
 use crate::url_parts::{self, Scheme};
 
 // `&[Method]` is a "slice": a view of a list, with no length written in the type.
@@ -31,22 +33,31 @@ pub enum CurlButton {
     Blocked(String),
 }
 
+/// How the two buttons are to be.
+pub struct Buttons {
+    // `false` while a call is waiting.
+    pub can_call: bool,
+    pub curl: CurlButton,
+}
+
 /// Draws the method and scheme selectors, address field and buttons in one row.
 /// A call is asked for by clicking Call or pressing Enter in the address field.
+/// Typing there offers matching URLs from the history.
 pub fn show(
     ui: &mut egui::Ui,
     method: &mut Method,
     scheme: &mut Scheme,
     address: &mut String,
-    can_call: bool,
-    curl_button: &CurlButton,
+    buttons: &Buttons,
+    history: &History,
+    suggestions: &mut Suggestions,
 ) -> Option<Action> {
     // `|ui| { ... }` is a closure. egui runs it to fill the row, and unlike a
     // plain function it can use `method` and `address` from the code around it.
     ui.horizontal(|ui| {
         draw_method_selector(ui, method);
         draw_scheme_selector(ui, scheme);
-        draw_address_and_buttons(ui, scheme, address, can_call, curl_button)
+        draw_address_and_buttons(ui, scheme, address, buttons, history, suggestions)
     })
     .inner
 }
@@ -93,8 +104,9 @@ fn draw_address_and_buttons(
     ui: &mut egui::Ui,
     scheme: &mut Scheme,
     address: &mut String,
-    can_call: bool,
-    curl_button: &CurlButton,
+    buttons: &Buttons,
+    history: &History,
+    suggestions: &mut Suggestions,
 ) -> Option<Action> {
     // Right to left, so the buttons take their space first and the address field
     // gets everything that is left.
@@ -105,35 +117,66 @@ fn draw_address_and_buttons(
         // A disabled button is greyed out and cannot be clicked.
         // Filled like the main action in Prune.
         let call_button: egui::Button<'_> = egui::Button::new("Call").fill(theme::ACCENT);
-        let call_clicked: bool = ui.add_enabled(can_call, call_button).clicked();
-        let curl_clicked: bool = draw_curl_button(ui, curl_button);
+        let call_clicked: bool = ui.add_enabled(buttons.can_call, call_button).clicked();
+        let curl_clicked: bool = draw_curl_button(ui, &buttons.curl);
+
+        // Before the field is drawn, so that it never sees the keys meant for
+        // the list of suggestions.
+        let chosen_by_key: Option<String> = suggestions.handle_keys(ui);
 
         // `address` is a `&mut String`, so typing changes the app's own text.
         let address_field: egui::TextEdit<'_> = egui::TextEdit::singleline(address)
             .hint_text("example.com")
             // Keeps the text in the middle of the box; this theme puts it at the top.
             .align(egui::Align2::LEFT_CENTER)
-            .desired_width(f32::INFINITY);
+            .desired_width(f32::INFINITY)
+            // The keys the field keeps to itself. With `escape`, Escape closes
+            // the list without also taking the keyboard from the field.
+            .event_filter(egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                tab: false,
+                escape: suggestions.is_open(),
+            });
         // `show` instead of `ui.add`, because it also tells us where the cursor is.
         let output: egui::text_edit::TextEditOutput = address_field.show(ui);
+        // What the field did, copied because `output` is handed on below.
+        let field: egui::Response = output.response.response.clone();
 
         // A one-line field gives up the keyboard when Enter is pressed. So "it
         // just lost focus, and Enter went down" means Enter was pressed in it.
         let enter_pressed: bool =
-            output.response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         if enter_pressed {
             // Puts the cursor back, so that Enter can be pressed again.
-            output.response.request_focus();
+            field.request_focus();
         }
 
         // `changed` is true for the redraw in which text was typed or pasted.
-        if output.response.changed() {
+        if field.changed() {
             take_scheme_from_field(ui, output, address, scheme);
+            let current: String = url_parts::full_url(*scheme, address);
+            suggestions.offer(history.urls_matching(address, &current, url_suggestions::LIMIT));
+        }
+
+        // `or` falls back to the second if the first is `None`.
+        let chosen: Option<String> = suggestions.show(&field).or(chosen_by_key);
+        let was_chosen: bool = chosen.is_some();
+        if let Some(url) = chosen {
+            fill_field(ui, &field, url, address, scheme);
+        }
+
+        // The list goes once one is chosen, once Enter has sent what is there,
+        // or once the keyboard is somewhere else.
+        if was_chosen || enter_pressed || (suggestions.is_open() && !field.has_focus()) {
+            suggestions.close();
+            // It may have been drawn already, so draw again without it.
+            ui.ctx().request_repaint();
         }
 
         // Enter must not get round the disabled button while a call is waiting.
         // No `;`, so the `if` is the closure's value.
-        if call_clicked || (enter_pressed && can_call) {
+        if call_clicked || (enter_pressed && buttons.can_call) {
             Some(Action::Call)
         } else if curl_clicked {
             Some(Action::CopyCurl)
@@ -159,6 +202,28 @@ fn draw_curl_button(ui: &mut egui::Ui, state: &CurlButton) -> bool {
             false
         }
         CurlButton::Ready | CurlButton::Copied => ui.add(button).clicked(),
+    }
+}
+
+/// Puts a chosen URL in the field, ready to be sent or added to.
+fn fill_field(
+    ui: &egui::Ui,
+    field: &egui::Response,
+    url: String,
+    address: &mut String,
+    scheme: &mut Scheme,
+) {
+    *address = url;
+    url_parts::take_scheme(address, scheme);
+    // A click on the list takes the keyboard from the field, so give it back.
+    field.request_focus();
+
+    // The cursor is still where it was in the old text, so move it to the end.
+    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field.id) {
+        let end: egui::text::CCursor = egui::text::CCursor::new(address.chars().count());
+        let cursor: egui::text::CCursorRange = egui::text::CCursorRange::one(end);
+        state.cursor.set_char_range(Some(cursor));
+        state.store(ui.ctx(), field.id);
     }
 }
 

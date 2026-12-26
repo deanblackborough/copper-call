@@ -10,7 +10,7 @@ use crate::curl;
 use crate::header_rows;
 use crate::history::{History, Outcome};
 use crate::history_file;
-use crate::ui::{history_panel, request, response, style, top_bar};
+use crate::ui::{history_panel, request, response, style, top_bar, url_suggestions};
 use crate::url_parts::{self, Scheme};
 
 // How long the Copy curl button says "Copied".
@@ -34,6 +34,8 @@ pub struct CopperCallApp {
     history: History,
     // When a `curl` command was last copied.
     copied_at: Option<Instant>,
+    // The past URLs offered under the address field.
+    suggestions: url_suggestions::Suggestions,
 }
 
 impl CopperCallApp {
@@ -182,7 +184,10 @@ impl eframe::App for CopperCallApp {
         // One call at a time. `matches!` is true while we are in that case.
         let can_call: bool = !matches!(self.call_state, CallState::Waiting(_));
 
-        let curl_button: top_bar::CurlButton = self.curl_button(ui.ctx());
+        let buttons: top_bar::Buttons = top_bar::Buttons {
+            can_call,
+            curl: self.curl_button(ui.ctx()),
+        };
 
         // What the closure returns comes back in the `inner` field.
         let action: Option<top_bar::Action> = top_panel
@@ -192,8 +197,9 @@ impl eframe::App for CopperCallApp {
                     &mut self.method,
                     &mut self.scheme,
                     &mut self.address,
-                    can_call,
-                    &curl_button,
+                    &buttons,
+                    &self.history,
+                    &mut self.suggestions,
                 )
             })
             .inner;

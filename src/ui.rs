@@ -13,3 +13,4 @@ mod tabs;
 mod text_area;
 mod theme;
 pub mod top_bar;
+pub mod url_suggestions;
