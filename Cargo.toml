@@ -6,5 +6,8 @@ edition = "2024"
 [dependencies]
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 eframe = "0.38.1"
+flate2 = "1.1.11"
 http = "1.6.0"
-ureq = { version = "3.6.0", features = ["platform-verifier"] }
+# `default-features = false` leaves out `gzip`, so we unpack replies ourselves and
+# `ureq` keeps every header. `rustls` is the other default, so it is named again.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
