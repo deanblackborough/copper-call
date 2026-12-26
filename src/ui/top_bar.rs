@@ -151,7 +151,7 @@ fn draw_curl_button(ui: &mut egui::Ui, state: &CurlButton) -> bool {
         CurlButton::Ready | CurlButton::Blocked(_) => "Copy curl",
     };
     // Wide enough for either label, so the address field doesn't shift.
-    let button: egui::Button<'_> = egui::Button::new(label).min_size(egui::vec2(96.0, 0.0));
+    let button: egui::Button<'_> = egui::Button::new(label).min_size(egui::vec2(104.0, 0.0));
 
     match state {
         CurlButton::Blocked(reason) => {

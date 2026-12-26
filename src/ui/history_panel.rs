@@ -12,7 +12,7 @@ const SMALLEST_HISTORY: f32 = 135.0;
 const SMALLEST_REQUEST: f32 = 150.0;
 
 // Every row is this tall, which lets the list work out which ones are in view.
-const ROW_HEIGHT: f32 = 22.0;
+const ROW_HEIGHT: f32 = 24.0;
 
 /// The history of sent requests, across the bottom of the space it is given.
 /// `&History` borrows the app's history to read it, without copying it. When a
@@ -145,7 +145,7 @@ fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> bool {
 fn draw_columns(ui: &mut egui::Ui, entry: &Entry) {
     ui.horizontal(|ui| {
         // The method gets a fixed width, so the URLs line up.
-        let method_size: egui::Vec2 = egui::vec2(66.0, ui.spacing().interact_size.y);
+        let method_size: egui::Vec2 = egui::vec2(72.0, ui.spacing().interact_size.y);
         let left_to_right: egui::Layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.allocate_ui_with_layout(method_size, left_to_right, |ui| {
             ui.set_min_width(method_size.x);
@@ -186,11 +186,11 @@ fn draw_badge(ui: &mut egui::Ui, outcome: Outcome) {
 
     frame.show(ui, |ui| {
         // The same size for "…" as for "404", so the badges line up.
-        let size: egui::Vec2 = egui::vec2(36.0, 19.0);
+        let size: egui::Vec2 = egui::vec2(38.0, 20.0);
         let centred: egui::Layout =
             egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
         ui.allocate_ui_with_layout(size, centred, |ui| {
-            ui.label(egui::RichText::new(text).size(12.0).color(colour));
+            ui.label(egui::RichText::new(text).size(13.0).color(colour));
         });
     });
 }

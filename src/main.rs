@@ -22,7 +22,7 @@ fn main() -> eframe::Result<()> {
     // the response tabs run into the Raw / Tidy / JSON choice.
     let viewport: egui::ViewportBuilder = egui::ViewportBuilder::default()
         .with_inner_size([1200.0, 750.0])
-        .with_min_inner_size([880.0, 400.0]);
+        .with_min_inner_size([940.0, 400.0]);
     let native_options: eframe::NativeOptions = eframe::NativeOptions {
         viewport,
         // `..` fills every field not named here with its default value.

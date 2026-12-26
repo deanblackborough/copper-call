@@ -6,8 +6,8 @@ use crate::ui::theme;
 // two pixels each on a Retina screen.
 pub const SPACE: i8 = 12;
 
-// Added to each of egui's text sizes, which makes its usual 13 points 14.
-const BIGGER_TEXT: f32 = 1.0;
+// Added to each of egui's text sizes, which makes its usual 13 points 15.
+const BIGGER_TEXT: f32 = 2.0;
 
 /// Sets the colours, text sizes and spacing for every widget. Called once, at
 /// startup.
