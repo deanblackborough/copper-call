@@ -63,6 +63,12 @@ pub fn details(reply: &Reply) -> String {
 
 fn add_header_lines(text: &mut String, headers: &HeaderMap) {
     for (name, value) in headers {
+        // The token is hidden where it is typed, so it is hidden here too.
+        if value.is_sensitive() {
+            text.push_str(&format!("{name}: Bearer (hidden)\n"));
+            continue;
+        }
+
         // A header's value is bytes, which may not be UTF-8. A `Cow` is text that
         // is only copied if something had to be replaced, and borrowed if not.
         let value: Cow<'_, str> = String::from_utf8_lossy(value.as_bytes());

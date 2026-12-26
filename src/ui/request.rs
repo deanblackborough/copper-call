@@ -4,7 +4,7 @@ use serde_json::value::RawValue;
 use crate::client::BodyFormat;
 use crate::header_rows::HeaderRow;
 use crate::tidy;
-use crate::ui::{header_editor, params_editor, tabs, text_area, theme};
+use crate::ui::{auth_editor, header_editor, params_editor, tabs, text_area, theme};
 
 /// The tabs above the request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,6 +16,17 @@ pub enum Tab {
     Authentication,
 }
 
+/// What has been typed on the request side. It is kept in memory only.
+#[derive(Default)]
+pub struct Form {
+    pub body: String,
+    pub format: BodyFormat,
+    pub headers: Vec<HeaderRow>,
+    pub token: String,
+    // Starts as `false`, so a token is hidden until you ask to see it.
+    pub show_token: bool,
+}
+
 /// What the JSON check found in the body.
 enum Check {
     Empty,
@@ -24,22 +35,16 @@ enum Check {
     Invalid(String),
 }
 
-pub fn show(
-    ui: &mut egui::Ui,
-    selected_tab: &mut Tab,
-    selected_format: &mut BodyFormat,
-    body: &mut String,
-    headers: &mut Vec<HeaderRow>,
-    address: &mut String,
-) {
+pub fn show(ui: &mut egui::Ui, selected_tab: &mut Tab, form: &mut Form, address: &mut String) {
     draw_tab_row(ui, selected_tab);
 
     match selected_tab {
-        Tab::Body => draw_body(ui, selected_format, body),
+        Tab::Body => draw_body(ui, &mut form.format, &mut form.body),
         Tab::Params => params_editor::show(ui, address),
-        Tab::Headers => header_editor::show(ui, headers),
-        // Nothing to show here yet.
-        Tab::Authentication => {}
+        Tab::Headers => header_editor::show(ui, &mut form.headers),
+        Tab::Authentication => {
+            auth_editor::show(ui, &mut form.token, &mut form.show_token, &form.headers);
+        }
     }
 }
 

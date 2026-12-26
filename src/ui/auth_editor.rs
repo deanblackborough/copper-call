@@ -1,0 +1,50 @@
+use eframe::egui;
+
+use crate::auth;
+use crate::header_rows::HeaderRow;
+use crate::ui::theme;
+
+/// The Bearer token field.
+pub fn show(ui: &mut egui::Ui, token: &mut String, show_token: &mut bool, headers: &[HeaderRow]) {
+    ui.label("Bearer token");
+
+    ui.horizontal(|ui| {
+        // Right to left, so the checkbox takes its space first.
+        let layout: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
+        ui.with_layout(layout, |ui| {
+            ui.checkbox(show_token, "Show");
+
+            let field: egui::TextEdit<'_> = egui::TextEdit::singleline(token)
+                // Draws dots in place of the text, and stops it being copied.
+                .password(!*show_token)
+                .hint_text("Paste a token")
+                .align(egui::Align2::LEFT_CENTER)
+                .desired_width(f32::INFINITY);
+            ui.add(field);
+        });
+    });
+
+    draw_note(ui, token, headers);
+}
+
+/// Says what will happen to the token.
+fn draw_note(ui: &mut egui::Ui, token: &str, headers: &[HeaderRow]) {
+    // `any` is `true` if the closure is for at least one row.
+    let header_typed: bool = headers
+        .iter()
+        .any(|row| row.name.trim().eq_ignore_ascii_case("authorization"));
+
+    let message: egui::RichText = match auth::bearer_header(token) {
+        Err(problem) => egui::RichText::new(problem).color(theme::FAILURE),
+        // An `if` on a pattern is a "guard": both must hold.
+        Ok(Some(_)) if header_typed => {
+            egui::RichText::new("Not sent: the Headers tab has its own Authorization")
+                .color(theme::WARNING)
+        }
+        Ok(_) => {
+            egui::RichText::new("Sent as Authorization: Bearer. Forgotten when you quit.").weak()
+        }
+    };
+
+    ui.label(message);
+}

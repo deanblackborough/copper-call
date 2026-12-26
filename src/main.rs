@@ -1,6 +1,7 @@
 // `mod` adds a file to the program. Unlike PHP's autoloading, a file is not
 // compiled until something declares it.
 mod app;
+mod auth;
 mod client;
 mod header_rows;
 mod history;

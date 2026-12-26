@@ -1,9 +1,10 @@
 use eframe::egui;
-use http::{HeaderMap, Method};
+use http::{HeaderMap, Method, header};
 
 // `crate` means the top of this project, so this is `src/ui/` from anywhere.
-use crate::client::{BodyFormat, CallState, Client};
-use crate::header_rows::{self, HeaderRow};
+use crate::auth;
+use crate::client::{CallState, Client};
+use crate::header_rows;
 use crate::history::{History, Outcome};
 use crate::ui::{history_panel, request, response, style, top_bar};
 use crate::url_parts::{self, Scheme};
@@ -17,9 +18,7 @@ pub struct CopperCallApp {
     // The URL without its scheme.
     // `String` is text we own and can change. `&str` is only a view of text.
     address: String,
-    request_body: String,
-    request_headers: Vec<HeaderRow>,
-    request_format: BodyFormat,
+    request_form: request::Form,
     request_tab: request::Tab,
     client: Client,
     call_state: CallState,
@@ -29,10 +28,22 @@ pub struct CopperCallApp {
 }
 
 impl CopperCallApp {
+    /// The headers from the Headers and Auth tabs, or what is wrong with one.
+    fn typed_headers(&self) -> Result<HeaderMap, String> {
+        // `?` passes an `Err` straight back to whoever called us.
+        let mut headers: HeaderMap = header_rows::to_header_map(&self.request_form.headers)?;
+        if let Some(value) = auth::bearer_header(&self.request_form.token)? {
+            // `or_insert` leaves an `authorization` from the Headers tab alone.
+            headers.entry(header::AUTHORIZATION).or_insert(value);
+        }
+
+        Ok(headers)
+    }
+
     fn start_call(&mut self, context: &egui::Context) {
         // Checked before anything else, so a mistake in a header sends nothing,
         // rather than a request without it.
-        let typed_headers: HeaderMap = match header_rows::to_header_map(&self.request_headers) {
+        let typed_headers: HeaderMap = match self.typed_headers() {
             Ok(headers) => headers,
             Err(problem) => {
                 self.call_state = CallState::Failed(problem);
@@ -57,8 +68,8 @@ impl CopperCallApp {
         let receiver = self.client.send_in_background(
             self.method.clone(),
             url,
-            self.request_body.clone(),
-            self.request_format,
+            self.request_form.body.clone(),
+            self.request_form.format,
             typed_headers,
             wake_window,
         );
@@ -145,9 +156,7 @@ impl eframe::App for CopperCallApp {
                     request::show(
                         ui,
                         &mut self.request_tab,
-                        &mut self.request_format,
-                        &mut self.request_body,
-                        &mut self.request_headers,
+                        &mut self.request_form,
                         &mut self.address,
                     );
                 });
