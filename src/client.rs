@@ -1,13 +1,14 @@
 use std::io::{Read, Take};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use flate2::read::MultiGzDecoder;
 use http::uri::Scheme;
-use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, Uri, header};
+use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, Uri, Version, header};
 use ureq::tls::{RootCerts, TlsConfig};
-// `ResponseExt` is a trait. Importing it adds `get_uri` to a response.
+// `ResponseExt` is a trait. Importing it adds `get_uri` and
+// `get_redirect_history` to a response.
 use ureq::{Agent, Body, ResponseExt};
 
 // `env!` reads these from `Cargo.toml` while compiling, giving "copper-call/0.1.0".
@@ -19,11 +20,30 @@ const LARGEST_BODY: u64 = 10 * 1024 * 1024;
 /// The parts of a server's reply that we show, and what was sent to get it.
 pub struct Reply {
     pub status: StatusCode,
-    pub body: String,
+    pub version: Version,
+    pub content: Content,
     pub reply_headers: HeaderMap,
     pub sent_headers: HeaderMap,
-    // Where the reply came from, only if the server sent us somewhere else.
-    pub redirected_to: Option<String>,
+    // Each address the server sent us on to, in order. Usually empty.
+    pub redirects: Vec<String>,
+    // The address the reply came from.
+    pub final_url: String,
+    // Both count from just before sending: to the reply's headers arriving, and
+    // to the end of reading.
+    pub first_byte: Duration,
+    pub total: Duration,
+}
+
+/// The body of a reply.
+pub enum Content {
+    Read {
+        text: String,
+        // The size as it arrived, and once unpacked.
+        received_bytes: usize,
+        unpacked_bytes: usize,
+    },
+    // Bigger than `LARGEST_BODY`, so it was not kept.
+    TooLarge,
 }
 
 /// Where the latest call has got to. A Rust `enum` differs from a PHP one in
@@ -79,6 +99,8 @@ impl Default for Client {
             .http_status_as_error(false)
             // Without a limit, a silent server would keep us waiting for ever.
             .timeout_global(Some(Duration::from_secs(30)))
+            // Redirects are followed either way; this keeps note of them.
+            .save_redirect_history(true)
             .build();
 
         Client {
@@ -130,6 +152,9 @@ impl Client {
         let expects_body: bool = matches!(*method, Method::POST | Method::PUT | Method::PATCH);
         let sends_body: bool = expects_body || !body.is_empty();
 
+        // An `Instant` is a point on a clock that only goes forwards.
+        let started: Instant = Instant::now();
+
         // `()` means "no body at all", which is not the same as empty text.
         // A `?` hands any error straight back to whoever called us.
         let mut response: Response<Body> = if sends_body {
@@ -137,6 +162,8 @@ impl Client {
         } else {
             self.agent.run(builder.body(())?)?
         };
+        // `run` returns once the headers are in, with the body still to be read.
+        let first_byte: Duration = started.elapsed();
 
         // `parse` makes whatever type is asked for on the left, here a `Uri`.
         let asked_for: Uri = url.parse::<Uri>().map_err(http::Error::from)?;
@@ -144,29 +171,61 @@ impl Client {
         let body_length: Option<usize> = sends_body.then_some(body.len());
         let sent_headers: HeaderMap = headers_as_sent(&asked_for, our_headers, body_length);
 
-        let came_from: &Uri = response.get_uri();
-        let redirected_to: Option<String> =
-            (*came_from != asked_for).then(|| came_from.to_string());
+        let final_url: String = response.get_uri().to_string();
+        // The history starts with the address asked for, so `skip` leaves it out.
+        let redirects: Vec<String> = response
+            .get_redirect_history()
+            .unwrap_or_default()
+            .iter()
+            .skip(1)
+            .map(Uri::to_string)
+            .collect();
 
         let status: StatusCode = response.status();
+        let version: Version = response.version();
         let reply_headers: HeaderMap = response.headers().clone();
-        let received: Vec<u8> = response
-            .body_mut()
-            .with_config()
-            .limit(LARGEST_BODY)
-            .read_to_vec()?;
-        let unpacked: Vec<u8> = unpack(&reply_headers, received)?;
-        // Bytes that are not valid UTF-8 are shown as "�".
-        let body: String = String::from_utf8_lossy(&unpacked).into_owned();
+        // Too big a body isn't a failure: the rest of the reply is worth showing.
+        let content: Content = match read_content(&mut response, &reply_headers) {
+            Ok(content) => content,
+            Err(ureq::Error::BodyExceedsLimit(_)) => Content::TooLarge,
+            Err(error) => return Err(error),
+        };
+        let total: Duration = started.elapsed();
 
         Ok(Reply {
             status,
-            body,
+            version,
+            content,
             reply_headers,
             sent_headers,
-            redirected_to,
+            redirects,
+            final_url,
+            first_byte,
+            total,
         })
     }
+}
+
+/// Reads the body, and unpacks it if it is gzipped.
+fn read_content(
+    response: &mut Response<Body>,
+    headers: &HeaderMap,
+) -> Result<Content, ureq::Error> {
+    let received: Vec<u8> = response
+        .body_mut()
+        .with_config()
+        .limit(LARGEST_BODY)
+        .read_to_vec()?;
+    // Noted now, because `unpack` takes ownership of the bytes.
+    let received_bytes: usize = received.len();
+    let unpacked: Vec<u8> = unpack(headers, received)?;
+
+    Ok(Content::Read {
+        // Bytes that are not valid UTF-8 are shown as "�".
+        text: String::from_utf8_lossy(&unpacked).into_owned(),
+        received_bytes,
+        unpacked_bytes: unpacked.len(),
+    })
 }
 
 /// The headers we set on every request. Left alone, `ureq` would add its own,

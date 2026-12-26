@@ -1,6 +1,7 @@
 // Each line is a file in `src/ui/`. `pub` lets code outside `ui` use it, so
-// `tabs` and `text_area`, without it, are helpers for the files in here only.
+// those without it are helpers for the files in here only.
 pub mod history_panel;
+mod reply_text;
 pub mod request;
 pub mod response;
 pub mod style;

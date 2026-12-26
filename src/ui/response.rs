@@ -1,10 +1,7 @@
-use std::borrow::Cow;
-
 use eframe::egui;
-use http::HeaderMap;
 
-use crate::client::{CallState, Reply};
-use crate::ui::{tabs, text_area};
+use crate::client::{CallState, Content, Reply};
+use crate::ui::{reply_text, tabs, text_area};
 
 /// The tabs above the response. The app keeps which one is selected, because
 /// egui draws everything afresh each time and remembers nothing of ours.
@@ -36,7 +33,7 @@ pub fn show(
     let (status, body): (String, &str) = match call_state {
         CallState::NotSent => (String::new(), ""),
         CallState::Waiting(_) => (String::from("Waiting for a reply…"), ""),
-        CallState::Replied(reply) => (reply.status.to_string(), &reply.body),
+        CallState::Replied(reply) => (reply.status.to_string(), body_text(&reply.content)),
         CallState::Failed(message) => (String::from("Request failed"), message),
     };
 
@@ -52,9 +49,9 @@ pub fn show(
         let top_down: egui::Layout = egui::Layout::top_down(egui::Align::Min);
         ui.with_layout(top_down, |ui| match selected_tab {
             Tab::Body => draw_body(ui, body),
-            Tab::Headers => draw_headers(ui, call_state),
-            // Nothing to show here yet.
-            Tab::Details => {}
+            // The last argument is a function, handed over without calling it.
+            Tab::Headers => draw_reply_text(ui, call_state, "headers", reply_text::headers),
+            Tab::Details => draw_reply_text(ui, call_state, "details", reply_text::details),
         });
     });
 }
@@ -115,36 +112,29 @@ fn draw_body(ui: &mut egui::Ui, body: &str) {
     text_area::show(ui, "response", "", &mut read_only_body);
 }
 
-fn draw_headers(ui: &mut egui::Ui, call_state: &CallState) {
+fn body_text(content: &Content) -> &str {
+    match content {
+        // `..` ignores the other fields.
+        Content::Read { text, .. } => text,
+        Content::TooLarge => "The reply is larger than 10 MB, so it isn't shown.",
+    }
+}
+
+/// The Headers and Details tabs: text made from the reply by `describe`.
+fn draw_reply_text(
+    ui: &mut egui::Ui,
+    call_state: &CallState,
+    id: &str,
+    // `fn(&Reply) -> String` is the type of any function shaped like that.
+    describe: fn(&Reply) -> String,
+) {
     // Empty until there is a reply.
     let text: String = if let CallState::Replied(reply) = call_state {
-        headers_text(reply)
+        describe(reply)
     } else {
         String::new()
     };
 
     let mut read_only_text: &str = &text;
-    text_area::show(ui, "headers", "", &mut read_only_text);
-}
-
-fn headers_text(reply: &Reply) -> String {
-    let mut text: String = String::from("Reply headers\n");
-    add_header_lines(&mut text, &reply.reply_headers);
-
-    text.push_str("\nSent headers\n");
-    if let Some(url) = &reply.redirected_to {
-        text.push_str(&format!("(for the first address; redirected to {url})\n"));
-    }
-    add_header_lines(&mut text, &reply.sent_headers);
-
-    text
-}
-
-fn add_header_lines(text: &mut String, headers: &HeaderMap) {
-    for (name, value) in headers {
-        // A header's value is bytes, which may not be UTF-8. A `Cow` is text that
-        // is only copied if something had to be replaced, and borrowed if not.
-        let value: Cow<'_, str> = String::from_utf8_lossy(value.as_bytes());
-        text.push_str(&format!("{name}: {value}\n"));
-    }
+    text_area::show(ui, id, "", &mut read_only_text);
 }
