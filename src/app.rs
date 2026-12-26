@@ -89,7 +89,7 @@ impl eframe::App for CopperCallApp {
         let can_call: bool = !matches!(self.call_state, CallState::Waiting(_));
 
         // What the closure returns comes back in the `inner` field.
-        let call_clicked: bool = top_panel
+        let call_requested: bool = top_panel
             .show(ui, |ui| {
                 top_bar::show(
                     ui,
@@ -101,7 +101,7 @@ impl eframe::App for CopperCallApp {
             })
             .inner;
 
-        if call_clicked {
+        if call_requested {
             self.start_call(ui.ctx());
         }
 

@@ -16,7 +16,8 @@ const METHODS: &[Method] = &[
 ];
 
 /// Draws the method and scheme selectors, address field and Call button in one
-/// row. Returns `true` when Call has just been clicked.
+/// row. Returns `true` when a call has just been asked for, by clicking Call or
+/// pressing Enter in the address field.
 pub fn show(
     ui: &mut egui::Ui,
     method: &mut Method,
@@ -97,13 +98,24 @@ fn draw_address_and_call_button(
             .desired_width(f32::INFINITY);
         // `show` instead of `ui.add`, because it also tells us where the cursor is.
         let output: egui::text_edit::TextEditOutput = address_field.show(ui);
+
+        // A one-line field gives up the keyboard when Enter is pressed. So "it
+        // just lost focus, and Enter went down" means Enter was pressed in it.
+        let enter_pressed: bool =
+            output.response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        if enter_pressed {
+            // Puts the cursor back, so that Enter can be pressed again.
+            output.response.request_focus();
+        }
+
         // `changed` is true for the redraw in which text was typed or pasted.
         if output.response.changed() {
             take_scheme_from_field(ui, output, address, scheme);
         }
 
+        // Enter must not get round the disabled button while a call is waiting.
         // No `;`, so this is the closure's value.
-        call_clicked
+        call_clicked || (enter_pressed && can_call)
     })
     .inner
 }
