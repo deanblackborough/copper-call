@@ -13,6 +13,8 @@ const SMALLEST_REQUEST: f32 = 150.0;
 
 // Every row is this tall, which lets the list work out which ones are in view.
 const ROW_HEIGHT: f32 = 24.0;
+// How round a row's corners are.
+const ROW_CORNERS: u8 = 4;
 
 /// The history of sent requests, across the bottom of the space it is given.
 /// `&History` borrows the app's history to read it, without copying it. When a
@@ -131,15 +133,53 @@ fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> bool {
 
         let frame: egui::Frame = egui::Frame::new()
             .fill(background)
-            .corner_radius(4)
+            .corner_radius(ROW_CORNERS)
             .inner_margin(egui::Margin::symmetric(4, 0));
 
         frame.show(ui, |ui| draw_columns(ui, entry));
     });
 
+    // Tab and the arrow keys move the keyboard from row to row.
+    if row.response.has_focus() {
+        draw_outline(ui, row.response.rect);
+    }
+    // The list follows the keyboard, with a row to spare above and below: only
+    // rows near view are drawn, and the keyboard cannot move to one that isn't.
+    // Only as it arrives, so that the mouse wheel can still scroll away.
+    if keyboard_just_arrived(ui, &row.response) {
+        let with_neighbours: egui::Rect = row.response.rect.expand2(egui::vec2(0.0, ROW_HEIGHT));
+        ui.scroll_to_rect(with_neighbours, None);
+    }
+
     row.response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
+}
+
+/// True for the first redraw in which this row has the keyboard, however it got
+/// there. egui's own `gained_focus` misses a move made with the arrow keys.
+fn keyboard_just_arrived(ui: &egui::Ui, row: &egui::Response) -> bool {
+    let has_it: bool = row.has_focus();
+    // egui can keep a value for us from one redraw to the next, filed under an
+    // id. This one is made from the row's own.
+    let id: egui::Id = row.id.with("had the keyboard");
+    let had_it: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
+    ui.data_mut(|data| data.insert_temp(id, has_it));
+
+    has_it && !had_it
+}
+
+/// Marks the row that Enter would load.
+fn draw_outline(ui: &egui::Ui, row: egui::Rect) {
+    // Painted over the row rather than given to its frame, which would make it
+    // taller, and `show_rows` counts on every row being `ROW_HEIGHT`.
+    ui.painter().rect_stroke(
+        row,
+        ROW_CORNERS,
+        // The border the buttons and dropdowns get when they have the keyboard.
+        ui.visuals().widgets.active.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
 }
 
 fn draw_columns(ui: &mut egui::Ui, entry: &Entry) {
