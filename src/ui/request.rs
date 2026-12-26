@@ -4,13 +4,14 @@ use serde_json::value::RawValue;
 use crate::client::BodyFormat;
 use crate::header_rows::HeaderRow;
 use crate::tidy;
-use crate::ui::{header_editor, tabs, text_area, theme};
+use crate::ui::{header_editor, params_editor, tabs, text_area, theme};
 
 /// The tabs above the request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Body,
+    Params,
     Headers,
     Authentication,
 }
@@ -19,7 +20,7 @@ pub enum Tab {
 enum Check {
     Empty,
     Valid,
-    // Says what is wrong, and where.
+    // Says where, and what is wrong.
     Invalid(String),
 }
 
@@ -29,55 +30,74 @@ pub fn show(
     selected_format: &mut BodyFormat,
     body: &mut String,
     headers: &mut Vec<HeaderRow>,
+    address: &mut String,
 ) {
-    draw_tab_row(ui, selected_tab, selected_format, body);
+    draw_tab_row(ui, selected_tab);
 
     match selected_tab {
-        Tab::Body => draw_body(ui, *selected_format, body),
+        Tab::Body => draw_body(ui, selected_format, body),
+        Tab::Params => params_editor::show(ui, address),
         Tab::Headers => header_editor::show(ui, headers),
         // Nothing to show here yet.
         Tab::Authentication => {}
     }
 }
 
-fn draw_tab_row(
-    ui: &mut egui::Ui,
-    selected_tab: &mut Tab,
-    selected_format: &mut BodyFormat,
-    body: &mut String,
-) {
+fn draw_tab_row(ui: &mut egui::Ui, selected_tab: &mut Tab) {
     // A row as tall as the response tabs, so the two sides start level.
     ui.horizontal(|ui| {
         tabs::show(ui, selected_tab, Tab::Body, "Request");
+        tabs::show(ui, selected_tab, Tab::Params, "Params");
         tabs::show(ui, selected_tab, Tab::Headers, "Headers");
-        // The short name leaves room for the choice and button beside it.
+        // Short, so that four tabs sit comfortably.
         tabs::show(ui, selected_tab, Tab::Authentication, "Auth");
+    });
+}
 
-        // The formats only apply to the request body.
-        if *selected_tab == Tab::Body {
-            draw_format_choice(ui, selected_format, body);
+/// The body's text area, with a bar under it for its format.
+fn draw_body(ui: &mut egui::Ui, selected_format: &mut BodyFormat, body: &mut String) {
+    // Bottom up, so the bar takes its line first and the text area gets what
+    // is left.
+    let bottom_up: egui::Layout = egui::Layout::bottom_up(egui::Align::Min);
+    ui.with_layout(bottom_up, |ui| {
+        draw_body_bar(ui, selected_format, body);
+
+        let top_down: egui::Layout = egui::Layout::top_down(egui::Align::Min);
+        ui.with_layout(top_down, |ui| {
+            text_area::show(ui, "request", "Request body", body);
+        });
+    });
+}
+
+fn draw_body_bar(ui: &mut egui::Ui, selected_format: &mut BodyFormat, body: &mut String) {
+    ui.horizontal(|ui| {
+        ui.radio_value(selected_format, BodyFormat::Raw, "Raw");
+        ui.radio_value(selected_format, BodyFormat::Json, "JSON");
+
+        if *selected_format == BodyFormat::Json {
+            draw_json_tools(ui, body);
         }
     });
 }
 
-fn draw_format_choice(ui: &mut egui::Ui, selected_format: &mut BodyFormat, body: &mut String) {
-    // Right to left, like the choice above the response.
-    let layout: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
+/// The check on the body, and the button that lays it out.
+fn draw_json_tools(ui: &mut egui::Ui, body: &mut String) {
+    let check: Check = check_json(body);
 
-    ui.with_layout(layout, |ui| {
-        ui.radio_value(selected_format, BodyFormat::Json, "JSON");
-        ui.radio_value(selected_format, BodyFormat::Raw, "Raw");
+    // Right to left, so the button sits at the far edge and takes its space
+    // before the message.
+    let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
+    ui.with_layout(right_to_left, |ui| {
+        draw_format_button(ui, body, matches!(check, Check::Valid));
 
-        if *selected_format == BodyFormat::Json {
-            draw_format_button(ui, body);
-        }
+        let left_to_right: egui::Layout = egui::Layout::left_to_right(egui::Align::Center);
+        ui.with_layout(left_to_right, |ui| draw_check(ui, check));
     });
 }
 
 /// Lays the body out with line breaks and indents. It changes the text itself,
 /// so it only happens when asked for.
-fn draw_format_button(ui: &mut egui::Ui, body: &mut String) {
-    let can_format: bool = matches!(check_json(body), Check::Valid);
+fn draw_format_button(ui: &mut egui::Ui, body: &mut String, can_format: bool) {
     let button: egui::Button<'_> = egui::Button::new("Format");
     let clicked: bool = ui.add_enabled(can_format, button).clicked();
 
@@ -89,42 +109,16 @@ fn draw_format_button(ui: &mut egui::Ui, body: &mut String) {
     }
 }
 
-fn draw_body(ui: &mut egui::Ui, format: BodyFormat, body: &mut String) {
-    match format {
-        BodyFormat::Raw => text_area::show(ui, "request", "Request body", body),
-        BodyFormat::Json => {
-            // Bottom up, so the check takes its line first and the text area
-            // gets what is left.
-            let bottom_up: egui::Layout = egui::Layout::bottom_up(egui::Align::Min);
-            ui.with_layout(bottom_up, |ui| {
-                draw_check(ui, check_json(body));
-
-                let top_down: egui::Layout = egui::Layout::top_down(egui::Align::Min);
-                ui.with_layout(top_down, |ui| {
-                    text_area::show(ui, "request", "Request body", body);
-                });
-            });
-        }
-    }
-}
-
-/// One line saying whether the body is valid JSON.
+/// Says whether the body is valid JSON.
 fn draw_check(ui: &mut egui::Ui, check: Check) {
-    // A row keeps its height when empty, so the text area doesn't jump.
-    ui.horizontal(|ui| {
-        ui.set_min_width(ui.available_width());
+    let message: egui::RichText = match check {
+        Check::Empty => egui::RichText::new(""),
+        Check::Valid => egui::RichText::new("Valid JSON").weak(),
+        Check::Invalid(problem) => egui::RichText::new(problem).color(theme::FAILURE),
+    };
 
-        let message: egui::RichText = match check {
-            Check::Empty => egui::RichText::new(""),
-            Check::Valid => egui::RichText::new("Valid JSON").weak(),
-            Check::Invalid(problem) => {
-                egui::RichText::new(format!("Not valid JSON: {problem}")).color(theme::FAILURE)
-            }
-        };
-
-        // `truncate` cuts a long message short with "…". Hovering shows it all.
-        ui.add(egui::Label::new(message).truncate());
-    });
+    // `truncate` cuts a long message short with "…". Hovering shows it all.
+    ui.add(egui::Label::new(message).truncate());
 }
 
 fn check_json(text: &str) -> Check {
@@ -139,6 +133,17 @@ fn check_json(text: &str) -> Check {
 
     match checked {
         Ok(_) => Check::Valid,
-        Err(error) => Check::Invalid(error.to_string()),
+        Err(error) => Check::Invalid(where_and_what(&error)),
     }
+}
+
+/// The error with its position first, so that survives if the line is cut short.
+fn where_and_what(error: &serde_json::Error) -> String {
+    // As written by `serde_json`, the position comes last.
+    let message: String = error.to_string();
+    let reason: &str = message
+        .rsplit_once(" at line ")
+        .map_or(message.as_str(), |(reason, _)| reason);
+
+    format!("Line {}, column {}: {reason}", error.line(), error.column())
 }

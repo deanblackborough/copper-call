@@ -8,6 +8,8 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 eframe = "0.38.1"
 flate2 = "1.1.11"
 http = "1.6.0"
+# Writes and reads the `%20`s in a URL's query.
+percent-encoding = "2.3.2"
 # The first two features keep an object's keys in the order they arrived, and keep
 # every digit of long numbers. `raw_value` checks JSON without building it.
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision", "raw_value"] }

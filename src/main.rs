@@ -17,7 +17,7 @@ fn main() -> eframe::Result<()> {
     // The window can't be dragged smaller than the second size. Any narrower and
     // the response tabs run into the Raw / Tidy / JSON choice.
     let viewport: egui::ViewportBuilder = egui::ViewportBuilder::default()
-        .with_inner_size([880.0, 600.0])
+        .with_inner_size([1200.0, 750.0])
         .with_min_inner_size([880.0, 400.0]);
     let native_options: eframe::NativeOptions = eframe::NativeOptions {
         viewport,

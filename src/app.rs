@@ -148,6 +148,7 @@ impl eframe::App for CopperCallApp {
                         &mut self.request_format,
                         &mut self.request_body,
                         &mut self.request_headers,
+                        &mut self.address,
                     );
                 });
                 response::show(

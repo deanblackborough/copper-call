@@ -2,6 +2,8 @@
 // those without it are helpers for the files in here only.
 mod header_editor;
 pub mod history_panel;
+mod pair_row;
+mod params_editor;
 mod reply_text;
 pub mod request;
 pub mod response;

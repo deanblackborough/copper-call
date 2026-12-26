@@ -681,6 +681,7 @@ dependencies = [
  "eframe",
  "flate2",
  "http",
+ "percent-encoding",
  "serde_json",
  "ureq",
 ]

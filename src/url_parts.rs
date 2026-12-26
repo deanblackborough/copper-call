@@ -1,5 +1,20 @@
-// Joins and splits the two halves of a URL typed in the top row. Nothing in here
-// draws anything.
+// Joins and splits the parts of a URL typed in the top row: its scheme, and the
+// params in its query. Nothing in here draws anything.
+
+use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
+
+// What would be read wrongly if left as it is in a query. `CONTROLS` is the
+// invisible characters, and anything outside ASCII is encoded as well.
+const ENCODED: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'&')
+    .add(b'+')
+    .add(b'<')
+    .add(b'=')
+    .add(b'>');
 
 /// The start of a URL, chosen from the dropdown.
 // `Copy` means assigning a `Scheme` copies it, like a number. `Method` can't do
@@ -54,4 +69,99 @@ pub fn take_scheme(address: &mut String, scheme: &mut Scheme) {
     // `rest` is a view into `address`, so it is copied before `address` changes.
     *address = rest.to_owned();
     *scheme = found_scheme;
+}
+
+/// One `name=value` from a URL's query, as plain text.
+#[derive(Debug, Default)]
+pub struct Param {
+    pub name: String,
+    pub value: String,
+}
+
+impl Param {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_empty() && self.value.is_empty()
+    }
+}
+
+/// The params in the address, in order.
+pub fn params(address: &str) -> Vec<Param> {
+    // `iter`, `map` and `collect` together are like PHP's `array_map`.
+    segments(address)
+        .iter()
+        .map(|segment| {
+            // With no `=`, it is all name.
+            let (name, value) = segment.split_once('=').unwrap_or((segment, ""));
+            Param {
+                name: decode(name),
+                value: decode(value),
+            }
+        })
+        .collect()
+}
+
+/// Writes one param into the address, leaving the others exactly as they were.
+/// An `index` one past the last adds it.
+pub fn set_param(address: &mut String, index: usize, param: &Param) {
+    let segment: String = if param.value.is_empty() {
+        encode(&param.name)
+    } else {
+        format!("{}={}", encode(&param.name), encode(&param.value))
+    };
+
+    let mut segments: Vec<String> = segments(address);
+    // `get_mut` gives `None` rather than crashing when there is no such item.
+    match segments.get_mut(index) {
+        Some(existing) => *existing = segment,
+        None => segments.push(segment),
+    }
+    write_query(address, &segments);
+}
+
+pub fn remove_param(address: &mut String, index: usize) {
+    let mut segments: Vec<String> = segments(address);
+    if index < segments.len() {
+        segments.remove(index);
+        write_query(address, &segments);
+    }
+}
+
+/// Cuts the address into what comes before the query, the query if there is a
+/// `?`, and the `#fragment`, which may be empty.
+fn split_query(address: &str) -> (&str, Option<&str>, &str) {
+    // The fragment starts at the first `#`, and may have a `?` of its own.
+    let fragment_start: usize = address.find('#').unwrap_or(address.len());
+    let (before_fragment, fragment) = address.split_at(fragment_start);
+
+    match before_fragment.split_once('?') {
+        Some((base, query)) => (base, Some(query), fragment),
+        None => (before_fragment, None, fragment),
+    }
+}
+
+/// Each `name=value` in the query, still encoded.
+fn segments(address: &str) -> Vec<String> {
+    match split_query(address) {
+        (_, Some(query), _) if !query.is_empty() => query.split('&').map(str::to_owned).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn write_query(address: &mut String, segments: &[String]) {
+    let (base, _, fragment) = split_query(address);
+    let query: String = segments.join("&");
+    // No params, no `?`.
+    let question_mark: &str = if query.is_empty() { "" } else { "?" };
+
+    *address = format!("{base}{question_mark}{query}{fragment}");
+}
+
+fn encode(text: &str) -> String {
+    utf8_percent_encode(text, ENCODED).to_string()
+}
+
+fn decode(text: &str) -> String {
+    // In a query a `+` means a space, which is how PHP reads it.
+    let spaced: String = text.replace('+', " ");
+    percent_decode_str(&spaced).decode_utf8_lossy().into_owned()
 }
