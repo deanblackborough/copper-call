@@ -4,12 +4,15 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+# `serde` lets a time be written to the history file and read back.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde"] }
 eframe = "0.38.1"
 flate2 = "1.1.11"
 http = "1.6.0"
 # Writes and reads the `%20`s in a URL's query.
 percent-encoding = "2.3.2"
+# Turns a struct into JSON and back. `derive` writes that code for us.
+serde = { version = "1", features = ["derive"] }
 # The first two features keep an object's keys in the order they arrived, and keep
 # every digit of long numbers. `raw_value` checks JSON without building it.
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision", "raw_value"] }

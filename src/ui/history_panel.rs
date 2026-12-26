@@ -3,7 +3,7 @@ use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::style::ScrollStyle;
 use http::{Method, StatusCode};
 
-use crate::history::{Entry, Outcome};
+use crate::history::{Entry, History, Outcome};
 use crate::ui::{style, theme};
 use crate::url_parts;
 
@@ -11,10 +11,13 @@ use crate::url_parts;
 const SMALLEST_HISTORY: f32 = 135.0;
 const SMALLEST_REQUEST: f32 = 150.0;
 
+// Every row is this tall, which lets the list work out which ones are in view.
+const ROW_HEIGHT: f32 = 20.0;
+
 /// The history of sent requests, across the bottom of the space it is given.
-/// `&[Entry]` borrows the app's list to read it, without copying it. When a row
-/// is clicked, hands back a copy of its method and URL.
-pub fn show(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
+/// `&History` borrows the app's history to read it, without copying it. When a
+/// row is clicked, hands back a copy of its method and URL.
+pub fn show(ui: &mut egui::Ui, history: &History) -> Option<(Method, String)> {
     let height: f32 = ui.available_height();
 
     // A gap between the dividing line and the heading. `..` fills the other
@@ -38,7 +41,11 @@ pub fn show(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
         .show(ui, |ui| {
             // Muted, like the section headings in Prune.
             ui.weak("History");
-            draw_list(ui, entries)
+            if let Some(problem) = history.problem() {
+                let text: egui::RichText = egui::RichText::new(problem).color(theme::WARNING);
+                ui.add(egui::Label::new(text).truncate());
+            }
+            draw_list(ui, history.entries())
         })
         .inner
 }
@@ -57,6 +64,10 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
         // Before the scroll area is made, because it draws its bar with the
         // style of the `ui` around it.
         style_scroll_bar(ui);
+        // Rows are shorter and closer together than in the rest of the app. Also
+        // set before, because `show_rows` measures with the outer `ui`.
+        ui.spacing_mut().interact_size.y = ROW_HEIGHT;
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
 
         let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
             .id_salt("history")
@@ -64,11 +75,9 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
             .auto_shrink(false)
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible);
 
-        scroll_area.show(ui, |ui| {
-            // Rows are shorter and closer together than in the rest of the app.
-            // `spacing_mut` changes this area only.
-            ui.spacing_mut().interact_size.y = 20.0;
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+        // `show_rows` hands the closure the range of rows that are in view, so
+        // a long history costs no more to draw than a short one.
+        scroll_area.show_rows(ui, ROW_HEIGHT, entries.len(), |ui, in_view| {
             // egui lets you select a label's text with the mouse, which would
             // take the clicks meant for the row.
             ui.style_mut().interaction.selectable_labels = false;
@@ -79,7 +88,7 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
 
             // The most recently sent is at the end of the list, so `rev` walks
             // it backwards to show the newest first.
-            for entry in entries.iter().rev() {
+            for entry in entries.iter().rev().skip(in_view.start).take(in_view.len()) {
                 if draw_entry(ui, entry) {
                     // A closure can change a variable from outside it, with no
                     // equivalent of PHP's `use (&$clicked)`. The list is only

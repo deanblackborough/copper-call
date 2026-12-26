@@ -6,6 +6,7 @@ mod client;
 mod curl;
 mod header_rows;
 mod history;
+mod history_file;
 mod redirect;
 mod tidy;
 mod ui;
@@ -43,7 +44,7 @@ fn create_app(
 ) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
     ui::style::apply(&creation_context.egui_ctx);
 
-    let app: CopperCallApp = CopperCallApp::default();
+    let app: CopperCallApp = CopperCallApp::new();
 
     // `Ok` means "this worked". `Box::new` moves the app to the heap, where
     // eframe can hold it as "any type that is an `eframe::App`" (`dyn`).

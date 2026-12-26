@@ -9,6 +9,7 @@ use crate::client::{self, CallState, Client};
 use crate::curl;
 use crate::header_rows;
 use crate::history::{History, Outcome};
+use crate::history_file;
 use crate::ui::{history_panel, request, response, style, top_bar};
 use crate::url_parts::{self, Scheme};
 
@@ -36,6 +37,20 @@ pub struct CopperCallApp {
 }
 
 impl CopperCallApp {
+    /// The app as it starts: empty, apart from the history kept from last time.
+    pub fn new() -> CopperCallApp {
+        let history: History = match history_file::default_path() {
+            Some(file) => History::kept_in(file),
+            // No home folder to keep it in.
+            None => History::default(),
+        };
+
+        CopperCallApp {
+            history,
+            ..CopperCallApp::default()
+        }
+    }
+
     /// The headers from the Headers and Auth tabs, or what is wrong with one.
     fn typed_headers(&self) -> Result<HeaderMap, String> {
         // `?` passes an `Err` straight back to whoever called us.
@@ -195,8 +210,7 @@ impl eframe::App for CopperCallApp {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
                 // A panel claims its space first, so this goes before the request.
-                let chosen: Option<(Method, String)> =
-                    history_panel::show(left, self.history.entries());
+                let chosen: Option<(Method, String)> = history_panel::show(left, &self.history);
                 // Runs only when `chosen` holds a value, and names its two parts.
                 if let Some((method, url)) = chosen {
                     self.load(method, url);
