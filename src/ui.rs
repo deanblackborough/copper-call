@@ -1,5 +1,6 @@
 // Each line is a file in `src/ui/`. `pub` lets code outside `ui` use it, so
 // those without it are helpers for the files in here only.
+mod header_editor;
 pub mod history_panel;
 mod reply_text;
 pub mod request;

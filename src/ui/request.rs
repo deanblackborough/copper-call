@@ -2,14 +2,16 @@ use eframe::egui;
 use serde_json::value::RawValue;
 
 use crate::client::BodyFormat;
+use crate::header_rows::HeaderRow;
 use crate::tidy;
-use crate::ui::{tabs, text_area, theme};
+use crate::ui::{header_editor, tabs, text_area, theme};
 
 /// The tabs above the request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Body,
+    Headers,
     Authentication,
 }
 
@@ -26,11 +28,13 @@ pub fn show(
     selected_tab: &mut Tab,
     selected_format: &mut BodyFormat,
     body: &mut String,
+    headers: &mut Vec<HeaderRow>,
 ) {
     draw_tab_row(ui, selected_tab, selected_format, body);
 
     match selected_tab {
         Tab::Body => draw_body(ui, *selected_format, body),
+        Tab::Headers => header_editor::show(ui, headers),
         // Nothing to show here yet.
         Tab::Authentication => {}
     }
@@ -45,7 +49,9 @@ fn draw_tab_row(
     // A row as tall as the response tabs, so the two sides start level.
     ui.horizontal(|ui| {
         tabs::show(ui, selected_tab, Tab::Body, "Request");
-        tabs::show(ui, selected_tab, Tab::Authentication, "Authentication");
+        tabs::show(ui, selected_tab, Tab::Headers, "Headers");
+        // The short name leaves room for the choice and button beside it.
+        tabs::show(ui, selected_tab, Tab::Authentication, "Auth");
 
         // The formats only apply to the request body.
         if *selected_tab == Tab::Body {

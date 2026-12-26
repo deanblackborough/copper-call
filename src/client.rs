@@ -143,6 +143,7 @@ impl Client {
         url: String,
         body: String,
         format: BodyFormat,
+        typed_headers: HeaderMap,
         // A function to call once the answer is in. `Send` means it is safe to
         // hand to another thread, `'static` that it borrows nothing temporary.
         when_done: impl FnOnce() + Send + 'static,
@@ -154,7 +155,8 @@ impl Client {
         // `move` gives the new thread ownership of everything the closure uses,
         // because it may still be running after this function has returned.
         thread::spawn(move || {
-            let result: Result<Reply, ureq::Error> = client.send(&method, &url, &body, format);
+            let result: Result<Reply, ureq::Error> =
+                client.send(&method, &url, &body, format, typed_headers);
 
             // This fails only if nobody is listening any more, which is fine.
             let _ = sender.send(result);
@@ -171,11 +173,15 @@ impl Client {
         url: &str,
         body: &str,
         format: BodyFormat,
+        typed_headers: HeaderMap,
     ) -> Result<Reply, ureq::Error> {
         let mut builder: http::request::Builder = Request::builder().method(method).uri(url);
 
-        let our_headers: HeaderMap = our_headers(format, body);
-        for (name, value) in &our_headers {
+        let mut headers: HeaderMap = our_headers(format, body);
+        // Extending a `HeaderMap` replaces the values of every name it brings,
+        // so a typed header wins over one of ours.
+        headers.extend(typed_headers);
+        for (name, value) in &headers {
             builder = builder.header(name, value);
         }
 
@@ -201,7 +207,7 @@ impl Client {
         let asked_for: Uri = url.parse::<Uri>().map_err(http::Error::from)?;
         // `len` of a `&str` counts bytes, which is what `content-length` wants.
         let body_length: Option<usize> = sends_body.then_some(body.len());
-        let sent_headers: HeaderMap = headers_as_sent(&asked_for, our_headers, body_length);
+        let sent_headers: HeaderMap = headers_as_sent(&asked_for, headers, body_length);
 
         let final_url: String = response.get_uri().to_string();
         // The history starts with the address asked for, so `skip` leaves it out.
@@ -265,8 +271,8 @@ fn read_content(
     })
 }
 
-/// The headers we set on every request. Left alone, `ureq` would add its own,
-/// and we could not say what had been sent.
+/// The headers we set by ourselves. Left alone, `ureq` would add its own, and we
+/// could not say what had been sent.
 fn our_headers(format: BodyFormat, body: &str) -> HeaderMap {
     let accept: &'static str = match format {
         BodyFormat::Raw => "*/*",
@@ -286,15 +292,22 @@ fn our_headers(format: BodyFormat, body: &str) -> HeaderMap {
     headers
 }
 
-/// Ours, plus the two `ureq` still adds by itself, worked out the way it does.
-fn headers_as_sent(url: &Uri, ours: HeaderMap, body_length: Option<usize>) -> HeaderMap {
+/// The headers we set, plus the two `ureq` adds when we haven't, worked out the
+/// way it does.
+fn headers_as_sent(url: &Uri, set: HeaderMap, body_length: Option<usize>) -> HeaderMap {
     let mut headers: HeaderMap = HeaderMap::new();
 
     if let Some(host) = host_header(url) {
         headers.insert(header::HOST, host);
     }
-    headers.extend(ours);
-    if let Some(length) = body_length {
+    // A typed `host` replaces the one above.
+    headers.extend(set);
+
+    let length_given: bool = headers.contains_key(header::CONTENT_LENGTH)
+        || headers.contains_key(header::TRANSFER_ENCODING);
+    if let Some(length) = body_length
+        && !length_given
+    {
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
     }
 

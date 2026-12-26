@@ -2,6 +2,7 @@
 // compiled until something declares it.
 mod app;
 mod client;
+mod header_rows;
 mod history;
 mod tidy;
 mod ui;

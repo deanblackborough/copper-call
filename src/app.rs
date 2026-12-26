@@ -1,8 +1,9 @@
 use eframe::egui;
-use http::Method;
+use http::{HeaderMap, Method};
 
 // `crate` means the top of this project, so this is `src/ui/` from anywhere.
 use crate::client::{BodyFormat, CallState, Client};
+use crate::header_rows::{self, HeaderRow};
 use crate::history::{History, Outcome};
 use crate::ui::{history_panel, request, response, style, top_bar};
 use crate::url_parts::{self, Scheme};
@@ -17,6 +18,7 @@ pub struct CopperCallApp {
     // `String` is text we own and can change. `&str` is only a view of text.
     address: String,
     request_body: String,
+    request_headers: Vec<HeaderRow>,
     request_format: BodyFormat,
     request_tab: request::Tab,
     client: Client,
@@ -28,6 +30,16 @@ pub struct CopperCallApp {
 
 impl CopperCallApp {
     fn start_call(&mut self, context: &egui::Context) {
+        // Checked before anything else, so a mistake in a header sends nothing,
+        // rather than a request without it.
+        let typed_headers: HeaderMap = match header_rows::to_header_map(&self.request_headers) {
+            Ok(headers) => headers,
+            Err(problem) => {
+                self.call_state = CallState::Failed(problem);
+                return;
+            }
+        };
+
         // egui only redraws when something happens, so the other thread has to
         // ask for a redraw when the reply is in.
         let context: egui::Context = context.clone();
@@ -47,6 +59,7 @@ impl CopperCallApp {
             url,
             self.request_body.clone(),
             self.request_format,
+            typed_headers,
             wake_window,
         );
         self.call_state = CallState::Waiting(receiver);
@@ -134,6 +147,7 @@ impl eframe::App for CopperCallApp {
                         &mut self.request_tab,
                         &mut self.request_format,
                         &mut self.request_body,
+                        &mut self.request_headers,
                     );
                 });
                 response::show(
