@@ -15,22 +15,38 @@ const METHODS: &[Method] = &[
     Method::OPTIONS,
 ];
 
-/// Draws the method and scheme selectors, address field and Call button in one
-/// row. Returns `true` when a call has just been asked for, by clicking Call or
-/// pressing Enter in the address field.
+/// What has just been asked for in the top row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Call,
+    CopyCurl,
+}
+
+/// How the Copy curl button is to look.
+pub enum CurlButton {
+    Ready,
+    // Has just been clicked.
+    Copied,
+    // Greyed out, with the reason shown when hovered.
+    Blocked(String),
+}
+
+/// Draws the method and scheme selectors, address field and buttons in one row.
+/// A call is asked for by clicking Call or pressing Enter in the address field.
 pub fn show(
     ui: &mut egui::Ui,
     method: &mut Method,
     scheme: &mut Scheme,
     address: &mut String,
     can_call: bool,
-) -> bool {
+    curl_button: &CurlButton,
+) -> Option<Action> {
     // `|ui| { ... }` is a closure. egui runs it to fill the row, and unlike a
     // plain function it can use `method` and `address` from the code around it.
     ui.horizontal(|ui| {
         draw_method_selector(ui, method);
         draw_scheme_selector(ui, scheme);
-        draw_address_and_call_button(ui, scheme, address, can_call)
+        draw_address_and_buttons(ui, scheme, address, can_call, curl_button)
     })
     .inner
 }
@@ -73,13 +89,14 @@ fn name_for_screen_readers(ui: &egui::Ui, response: &egui::Response, name: &str)
         .accesskit_node_builder(response.id, |node| node.set_label(name));
 }
 
-fn draw_address_and_call_button(
+fn draw_address_and_buttons(
     ui: &mut egui::Ui,
     scheme: &mut Scheme,
     address: &mut String,
     can_call: bool,
-) -> bool {
-    // Right to left, so the button takes its space first and the address field
+    curl_button: &CurlButton,
+) -> Option<Action> {
+    // Right to left, so the buttons take their space first and the address field
     // gets everything that is left.
     let layout: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
 
@@ -89,6 +106,7 @@ fn draw_address_and_call_button(
         // Filled like the main action in Prune.
         let call_button: egui::Button<'_> = egui::Button::new("Call").fill(theme::ACCENT);
         let call_clicked: bool = ui.add_enabled(can_call, call_button).clicked();
+        let curl_clicked: bool = draw_curl_button(ui, curl_button);
 
         // `address` is a `&mut String`, so typing changes the app's own text.
         let address_field: egui::TextEdit<'_> = egui::TextEdit::singleline(address)
@@ -114,10 +132,34 @@ fn draw_address_and_call_button(
         }
 
         // Enter must not get round the disabled button while a call is waiting.
-        // No `;`, so this is the closure's value.
-        call_clicked || (enter_pressed && can_call)
+        // No `;`, so the `if` is the closure's value.
+        if call_clicked || (enter_pressed && can_call) {
+            Some(Action::Call)
+        } else if curl_clicked {
+            Some(Action::CopyCurl)
+        } else {
+            None
+        }
     })
     .inner
+}
+
+/// Draws the button, and returns `true` when it has just been clicked.
+fn draw_curl_button(ui: &mut egui::Ui, state: &CurlButton) -> bool {
+    let label: &str = match state {
+        CurlButton::Copied => "Copied",
+        CurlButton::Ready | CurlButton::Blocked(_) => "Copy curl",
+    };
+    // Wide enough for either label, so the address field doesn't shift.
+    let button: egui::Button<'_> = egui::Button::new(label).min_size(egui::vec2(96.0, 0.0));
+
+    match state {
+        CurlButton::Blocked(reason) => {
+            ui.add_enabled(false, button).on_disabled_hover_text(reason);
+            false
+        }
+        CurlButton::Ready | CurlButton::Copied => ui.add(button).clicked(),
+    }
 }
 
 // Removing a typed or pasted scheme shortens the text from the front, so the

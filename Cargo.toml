@@ -16,3 +16,6 @@ serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision
 # `default-features = false` leaves out `gzip`, so we unpack replies ourselves and
 # `ureq` keeps every header. `rustls` is the other default, so it is named again.
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
+# Reads a redirect's `Location` against the address it came from. `eframe` already
+# depends on it, so it is nothing new to download.
+url = "2.5.9"

@@ -7,10 +7,9 @@ use flate2::read::MultiGzDecoder;
 use http::uri::Scheme;
 use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, Uri, Version, header};
 use ureq::tls::{RootCerts, TlsConfig};
-// `ResponseExt` is a trait. Importing it adds `get_uri` and
-// `get_redirect_history` to a response.
-use ureq::{Agent, Body, ResponseExt};
+use ureq::{Agent, Body, Timeout};
 
+use crate::redirect::{self, Outgoing};
 use crate::tidy;
 
 // `env!` reads these from `Cargo.toml` while compiling, giving "copper-call/0.1.0".
@@ -18,6 +17,12 @@ const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VE
 
 // The most we will read, or unpack: 10 MB.
 const LARGEST_BODY: u64 = 10 * 1024 * 1024;
+
+// Without a limit, a silent server would keep us waiting for ever.
+const TIME_LIMIT: Duration = Duration::from_secs(30);
+
+// Two addresses that send us to each other would otherwise never stop.
+const MOST_REDIRECTS: usize = 10;
 
 /// The parts of a server's reply that we show, and what was sent to get it.
 pub struct Reply {
@@ -122,10 +127,9 @@ impl Default for Client {
             .tls_config(tls_config)
             // A 404 or 500 is still a reply to show, not a failure.
             .http_status_as_error(false)
-            // Without a limit, a silent server would keep us waiting for ever.
-            .timeout_global(Some(Duration::from_secs(30)))
-            // Redirects are followed either way; this keeps note of them.
-            .save_redirect_history(true)
+            .timeout_global(Some(TIME_LIMIT))
+            // None: each redirect is handed back, for `send` to follow.
+            .max_redirects(0)
             .build();
 
         Client {
@@ -166,7 +170,8 @@ impl Client {
         receiver
     }
 
-    /// Sends a request and waits until the whole reply has arrived.
+    /// Sends a request, follows any redirects, and waits until the whole of the
+    /// last reply has arrived.
     fn send(
         &self,
         method: &Method,
@@ -175,49 +180,52 @@ impl Client {
         format: BodyFormat,
         typed_headers: HeaderMap,
     ) -> Result<Reply, ureq::Error> {
-        let mut builder: http::request::Builder = Request::builder().method(method).uri(url);
+        // `parse` makes whatever type is asked for on the left, here a `Uri`.
+        // A `?` hands any error straight back to whoever called us.
+        let asked_for: Uri = url.parse::<Uri>().map_err(http::Error::from)?;
+        let headers: HeaderMap = headers_to_send(format, body, typed_headers);
+        // `then` gives `Some` of what the closure returns, or `None` if false.
+        let body: Option<String> = sends_body(method, body).then(|| body.to_string());
+        // `len` of a `String` counts bytes, which is what `content-length` wants.
+        let body_length: Option<usize> = body.as_ref().map(String::len);
+        let sent_headers: HeaderMap = headers_as_sent(&asked_for, headers.clone(), body_length);
 
-        let mut headers: HeaderMap = our_headers(format, body);
-        // Extending a `HeaderMap` replaces the values of every name it brings,
-        // so a typed header wins over one of ours.
-        headers.extend(typed_headers);
-        for (name, value) in &headers {
-            builder = builder.header(name, value);
-        }
-
-        // Servers expect a body from these three, even an empty one.
-        // `matches!` is true if the value fits any of the patterns.
-        let expects_body: bool = matches!(*method, Method::POST | Method::PUT | Method::PATCH);
-        let sends_body: bool = expects_body || !body.is_empty();
+        let mut request: Outgoing = Outgoing {
+            method: method.clone(),
+            url: asked_for,
+            headers,
+            body,
+        };
+        let mut redirects: Vec<String> = Vec::new();
 
         // An `Instant` is a point on a clock that only goes forwards.
         let started: Instant = Instant::now();
 
-        // `()` means "no body at all", which is not the same as empty text.
-        // A `?` hands any error straight back to whoever called us.
-        let mut response: Response<Body> = if sends_body {
-            self.agent.run(builder.body(body)?)?
-        } else {
-            self.agent.run(builder.body(())?)?
+        // `loop` runs until a `break`, which here also hands out the value.
+        let mut response: Response<Body> = loop {
+            let mut response: Response<Body> = self.send_once(&request)?;
+            let status: StatusCode = response.status();
+            let Some(next) = redirect::target(status, response.headers(), &request.url)? else {
+                break response;
+            };
+
+            if redirects.len() == MOST_REDIRECTS {
+                return Err(ureq::Error::TooManyRedirects);
+            }
+            // Stops a chain of slow redirects from going on for minutes.
+            if started.elapsed() > TIME_LIMIT {
+                return Err(ureq::Error::Timeout(Timeout::Global));
+            }
+            // Reading the rest of this reply lets its connection be used again.
+            // It doesn't matter if that fails, hence the `_`.
+            let _ = response.body_mut().read_to_vec();
+
+            redirects.push(next.to_string());
+            request.follow(status, next);
         };
-        // `run` returns once the headers are in, with the body still to be read.
+        // The reply's headers are in, with the body still to be read.
         let first_byte: Duration = started.elapsed();
-
-        // `parse` makes whatever type is asked for on the left, here a `Uri`.
-        let asked_for: Uri = url.parse::<Uri>().map_err(http::Error::from)?;
-        // `len` of a `&str` counts bytes, which is what `content-length` wants.
-        let body_length: Option<usize> = sends_body.then_some(body.len());
-        let sent_headers: HeaderMap = headers_as_sent(&asked_for, headers, body_length);
-
-        let final_url: String = response.get_uri().to_string();
-        // The history starts with the address asked for, so `skip` leaves it out.
-        let redirects: Vec<String> = response
-            .get_redirect_history()
-            .unwrap_or_default()
-            .iter()
-            .skip(1)
-            .map(Uri::to_string)
-            .collect();
+        let final_url: String = request.url.to_string();
 
         let status: StatusCode = response.status();
         let version: Version = response.version();
@@ -242,6 +250,39 @@ impl Client {
             total,
         })
     }
+
+    /// Sends one request and returns its reply, redirect or not.
+    fn send_once(&self, request: &Outgoing) -> Result<Response<Body>, ureq::Error> {
+        let mut builder: http::request::Builder = Request::builder()
+            .method(&request.method)
+            .uri(request.url.clone());
+        for (name, value) in &request.headers {
+            builder = builder.header(name, value);
+        }
+
+        // `()` means "no body at all". The two arms build different types of
+        // request, so each needs its own call to `run`.
+        match &request.body {
+            Some(body) => self.agent.run(builder.body(body.as_str())?),
+            None => self.agent.run(builder.body(())?),
+        }
+    }
+}
+
+/// Whether a body goes with the request, even an empty one.
+pub fn sends_body(method: &Method, body: &str) -> bool {
+    // Servers expect a body from these three. `matches!` is true if the value
+    // fits any of the patterns.
+    matches!(*method, Method::POST | Method::PUT | Method::PATCH) || !body.is_empty()
+}
+
+/// Every header we set: ours, then what was typed.
+pub fn headers_to_send(format: BodyFormat, body: &str, typed_headers: HeaderMap) -> HeaderMap {
+    let mut headers: HeaderMap = our_headers(format, body);
+    // Extending a `HeaderMap` replaces the values of every name it brings, so a
+    // typed header wins over one of ours.
+    headers.extend(typed_headers);
+    headers
 }
 
 /// Reads the body, and unpacks it if it is gzipped.

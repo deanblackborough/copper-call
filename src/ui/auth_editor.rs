@@ -2,21 +2,22 @@ use eframe::egui;
 
 use crate::auth;
 use crate::header_rows::HeaderRow;
+use crate::ui::request::Form;
 use crate::ui::theme;
 
 /// The Bearer token field.
-pub fn show(ui: &mut egui::Ui, token: &mut String, show_token: &mut bool, headers: &[HeaderRow]) {
+pub fn show(ui: &mut egui::Ui, form: &mut Form) {
     ui.label("Bearer token");
 
     ui.horizontal(|ui| {
         // Right to left, so the checkbox takes its space first.
         let layout: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
         ui.with_layout(layout, |ui| {
-            ui.checkbox(show_token, "Show");
+            ui.checkbox(&mut form.show_token, "Show");
 
-            let field: egui::TextEdit<'_> = egui::TextEdit::singleline(token)
+            let field: egui::TextEdit<'_> = egui::TextEdit::singleline(&mut form.token)
                 // Draws dots in place of the text, and stops it being copied.
-                .password(!*show_token)
+                .password(!form.show_token)
                 .hint_text("Paste a token")
                 .align(egui::Align2::LEFT_CENTER)
                 .desired_width(f32::INFINITY);
@@ -24,7 +25,11 @@ pub fn show(ui: &mut egui::Ui, token: &mut String, show_token: &mut bool, header
         });
     });
 
-    draw_note(ui, token, headers);
+    draw_note(ui, &form.token, &form.headers);
+
+    ui.checkbox(&mut form.token_in_curl, "Include the token in Copy curl");
+    let hint: &str = "Unticked, the command has $TOKEN in its place.";
+    ui.label(egui::RichText::new(hint).weak());
 }
 
 /// Says what will happen to the token.

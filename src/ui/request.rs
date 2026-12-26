@@ -23,8 +23,10 @@ pub struct Form {
     pub format: BodyFormat,
     pub headers: Vec<HeaderRow>,
     pub token: String,
-    // Starts as `false`, so a token is hidden until you ask to see it.
+    // Both start as `false`: a token is hidden, and left out of a copied
+    // command, until you ask.
     pub show_token: bool,
+    pub token_in_curl: bool,
 }
 
 /// What the JSON check found in the body.
@@ -42,9 +44,7 @@ pub fn show(ui: &mut egui::Ui, selected_tab: &mut Tab, form: &mut Form, address:
         Tab::Body => draw_body(ui, &mut form.format, &mut form.body),
         Tab::Params => params_editor::show(ui, address),
         Tab::Headers => header_editor::show(ui, &mut form.headers),
-        Tab::Authentication => {
-            auth_editor::show(ui, &mut form.token, &mut form.show_token, &form.headers);
-        }
+        Tab::Authentication => auth_editor::show(ui, form),
     }
 }
 

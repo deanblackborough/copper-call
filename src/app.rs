@@ -1,13 +1,19 @@
+use std::time::{Duration, Instant};
+
 use eframe::egui;
 use http::{HeaderMap, Method, header};
 
 // `crate` means the top of this project, so this is `src/ui/` from anywhere.
 use crate::auth;
-use crate::client::{CallState, Client};
+use crate::client::{self, CallState, Client};
+use crate::curl;
 use crate::header_rows;
 use crate::history::{History, Outcome};
 use crate::ui::{history_panel, request, response, style, top_bar};
 use crate::url_parts::{self, Scheme};
+
+// How long the Copy curl button says "Copied".
+const COPIED_FOR: Duration = Duration::from_secs(2);
 
 // `Default` builds the struct from each field's own default value: empty text,
 // `GET` for a `Method` and `Https` for a `Scheme`.
@@ -25,6 +31,8 @@ pub struct CopperCallApp {
     response_tab: response::Tab,
     response_format: response::Format,
     history: History,
+    // When a `curl` command was last copied.
+    copied_at: Option<Instant>,
 }
 
 impl CopperCallApp {
@@ -38,6 +46,48 @@ impl CopperCallApp {
         }
 
         Ok(headers)
+    }
+
+    /// How the Copy curl button should look just now.
+    fn curl_button(&self, context: &egui::Context) -> top_bar::CurlButton {
+        // `checked_sub` gives `None` once more time than that has passed.
+        if let Some(copied_at) = self.copied_at
+            && let Some(time_left) = COPIED_FOR.checked_sub(copied_at.elapsed())
+        {
+            // egui only redraws when asked. Asking on every redraw while the
+            // label is up means the change back isn't missed.
+            context.request_repaint_after(time_left);
+            return top_bar::CurlButton::Copied;
+        }
+        if self.address.trim().is_empty() {
+            return top_bar::CurlButton::Blocked("Type a URL first".to_string());
+        }
+
+        match self.typed_headers() {
+            Ok(_) => top_bar::CurlButton::Ready,
+            Err(problem) => top_bar::CurlButton::Blocked(problem),
+        }
+    }
+
+    /// Puts the request on the clipboard as a `curl` command. Nothing is sent.
+    fn copy_curl(&mut self, context: &egui::Context) {
+        // The button is greyed out when this would fail.
+        let Ok(typed_headers) = self.typed_headers() else {
+            return;
+        };
+        let form: &request::Form = &self.request_form;
+        let command: String = curl::command(
+            &self.method,
+            &url_parts::full_url(self.scheme, &self.address),
+            &client::headers_to_send(form.format, &form.body, typed_headers),
+            &form.body,
+            form.token_in_curl,
+        );
+
+        context.copy_text(command);
+        self.copied_at = Some(Instant::now());
+        // The button has been drawn for this redraw, so ask for another.
+        context.request_repaint();
     }
 
     fn start_call(&mut self, context: &egui::Context) {
@@ -117,8 +167,10 @@ impl eframe::App for CopperCallApp {
         // One call at a time. `matches!` is true while we are in that case.
         let can_call: bool = !matches!(self.call_state, CallState::Waiting(_));
 
+        let curl_button: top_bar::CurlButton = self.curl_button(ui.ctx());
+
         // What the closure returns comes back in the `inner` field.
-        let call_requested: bool = top_panel
+        let action: Option<top_bar::Action> = top_panel
             .show(ui, |ui| {
                 top_bar::show(
                     ui,
@@ -126,12 +178,15 @@ impl eframe::App for CopperCallApp {
                     &mut self.scheme,
                     &mut self.address,
                     can_call,
+                    &curl_button,
                 )
             })
             .inner;
 
-        if call_requested {
-            self.start_call(ui.ctx());
+        match action {
+            Some(top_bar::Action::Call) => self.start_call(ui.ctx()),
+            Some(top_bar::Action::CopyCurl) => self.copy_curl(ui.ctx()),
+            None => {}
         }
 
         let central_panel: egui::CentralPanel =

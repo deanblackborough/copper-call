@@ -3,8 +3,10 @@
 mod app;
 mod auth;
 mod client;
+mod curl;
 mod header_rows;
 mod history;
+mod redirect;
 mod tidy;
 mod ui;
 mod url_parts;
