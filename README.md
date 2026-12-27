@@ -25,7 +25,7 @@ and am fleshing out the features I want.
 - Response and sent headers, timings, sizes and redirects
 - The app's own memory use and drawing times, on the Details tab
 - A history of what you have sent, which also suggests URLs as you type
-- Copy any request as a `curl` command
+- Copy any request as a `curl` command, or the response body as you're viewing it
 
 ## What is next?
 
