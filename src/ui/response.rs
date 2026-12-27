@@ -1,10 +1,13 @@
-// Only the response uses this, so it is in `src/ui/response/`.
+// Only the response uses these, so they are in `src/ui/response/`.
+mod json_view;
 mod reply_text;
 
 use eframe::egui;
 use http::{HeaderMap, header};
 
+use crate::json_lines::JsonLines;
 use crate::sending::client::{CallState, Content, Reply};
+use crate::tidy::Tidied;
 use crate::ui::{tabs, text_area};
 
 /// The tabs above the response. egui draws everything afresh each time, so which
@@ -24,9 +27,18 @@ pub enum Format {
     Raw,
     // With line breaks and indents.
     Tidy,
-    // The same as `Tidy` until it gets a view of its own.
+    // Tidied, and drawn a line at a time. Anything but JSON looks as in `Tidy`.
     #[default]
     Json,
+}
+
+/// What goes in the response body area. Both kinds borrow from the call state,
+/// which the lifetime `'a` tells the compiler.
+enum Shown<'a> {
+    // Drawn whole, in a text box.
+    Text(&'a str),
+    // Drawn a line at a time.
+    Json(&'a JsonLines),
 }
 
 impl Format {
@@ -64,18 +76,19 @@ pub fn show(
     selected_tab: &mut Tab,
     selected_format: &mut Format,
     call_state: &CallState,
+    reply_number: u64,
 ) {
     // `match` will not compile until every case is handled. The names in
     // brackets take out the data that case carries, and `_` ignores it.
     // Each case gives back a pair, which fills the two names on the left.
-    let (status, body): (String, &str) = match call_state {
-        CallState::NotSent => (String::new(), ""),
-        CallState::Waiting(_) => (String::from("Waiting for a reply…"), ""),
+    let (status, body): (String, Shown<'_>) = match call_state {
+        CallState::NotSent => (String::new(), Shown::Text("")),
+        CallState::Waiting(_) => (String::from("Waiting for a reply…"), Shown::Text("")),
         CallState::Replied(reply) => (
             reply.status.to_string(),
-            body_text(&reply.content, *selected_format),
+            shown_body(&reply.content, *selected_format),
         ),
-        CallState::Failed(message) => (String::from("Request failed"), message),
+        CallState::Failed(message) => (String::from("Request failed"), Shown::Text(message)),
     };
 
     draw_tab_row(ui, selected_tab, selected_format);
@@ -89,7 +102,7 @@ pub fn show(
         // Back to the usual direction for what sits above the bar.
         let top_down: egui::Layout = egui::Layout::top_down(egui::Align::Min);
         ui.with_layout(top_down, |ui| match selected_tab {
-            Tab::Body => draw_body(ui, body),
+            Tab::Body => draw_body(ui, body, reply_number),
             // The last argument is a function, handed over without calling it.
             Tab::Headers => draw_reply_text(ui, call_state, "headers", reply_text::headers),
             Tab::Details => draw_reply_text(ui, call_state, "details", reply_text::details),
@@ -147,26 +160,32 @@ fn draw_status_bar(ui: &mut egui::Ui, status: &str) {
     });
 }
 
-fn draw_body(ui: &mut egui::Ui, body: &str) {
+fn draw_body(ui: &mut egui::Ui, body: Shown<'_>, reply_number: u64) {
+    match body {
+        Shown::Text(text) => draw_text(ui, text),
+        Shown::Json(lines) => json_view::show(ui, lines, reply_number),
+    }
+}
+
+fn draw_text(ui: &mut egui::Ui, text: &str) {
     // egui asks for a `&mut` to something holding text. The text behind a `&str`
     // can't be changed, so given one, egui makes the area read-only. The text
     // can still be selected and copied.
-    let mut read_only_body: &str = body;
-    text_area::show(ui, "response", "", &mut read_only_body);
+    let mut read_only_text: &str = text;
+    text_area::show(ui, "response", "", &mut read_only_text);
 }
 
-fn body_text(content: &Content, format: Format) -> &str {
+fn shown_body(content: &Content, format: Format) -> Shown<'_> {
     match content {
-        // `..` ignores the other fields.
-        Content::Read { text, tidied, .. } => match format {
-            Format::Raw => text,
-            // With nothing tidied, the text is shown as it is.
-            Format::Tidy | Format::Json => match tidied {
-                Some(tidied) => tidied.text(),
-                None => text,
-            },
+        // `..` ignores the other fields. Matching on a pair looks at both at
+        // once, and the first arm that fits is the one taken.
+        Content::Read { text, tidied, .. } => match (format, tidied) {
+            (Format::Json, Some(Tidied::Json(lines))) => Shown::Json(lines),
+            (Format::Tidy | Format::Json, Some(tidied)) => Shown::Text(tidied.text()),
+            // Raw, or nothing tidied: the text as it arrived.
+            (Format::Raw, _) | (_, None) => Shown::Text(text),
         },
-        Content::TooLarge => "The reply is larger than 10 MB, so it isn't shown.",
+        Content::TooLarge => Shown::Text("The reply is larger than 10 MB, so it isn't shown."),
     }
 }
 

@@ -2,12 +2,6 @@
 // can be had without reading through those before it. Nothing in here draws
 // anything.
 
-// Nothing asks for a line until the JSON view is drawn from these, and Rust warns
-// about unused code. `expect` silences that, and unlike `allow` it complains once
-// there is nothing left to silence, so it won't be forgotten. `#!` means it covers
-// the whole file.
-#![expect(dead_code, reason = "the JSON view will use these")]
-
 pub struct JsonLines {
     text: String,
     // Where each line starts, counted in bytes from the start of `text`.

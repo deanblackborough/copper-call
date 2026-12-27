@@ -32,6 +32,8 @@ pub struct CopperCallApp {
     call_state: CallState,
     response_tab: response::Tab,
     response_format: response::Format,
+    // Goes up by one with each reply, so the JSON view can tell them apart.
+    reply_number: u64,
     history: History,
     // When a `curl` command was last copied. An `Option` is either `Some` with a
     // value, or `None`. Rust has no `null`.
@@ -169,6 +171,7 @@ impl eframe::App for CopperCallApp {
         // Each new reply picks the view that suits it. You can still click another.
         if let Some(reply) = self.call_state.check_for_reply() {
             self.response_format = response::Format::suiting(&reply.reply_headers);
+            self.reply_number += 1;
         }
 
         // Once the call has ended, the history notes how. On later frames there
@@ -248,6 +251,7 @@ impl eframe::App for CopperCallApp {
                     &mut self.response_tab,
                     &mut self.response_format,
                     &self.call_state,
+                    self.reply_number,
                 );
             });
         });
