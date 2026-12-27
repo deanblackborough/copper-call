@@ -50,6 +50,24 @@ pub fn without_https(url: &str) -> &str {
     url.strip_prefix(Scheme::Https.prefix()).unwrap_or(url)
 }
 
+/// A URL with any `user:password@` taken out, for where it is going to be kept.
+pub fn without_login(url: &str) -> String {
+    // `to_string` makes our own copy of the text, to hand back unchanged.
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    // The server's name ends where the path, query or fragment starts. An `@`
+    // after that, as in `?email=a@b.com`, is not a login.
+    let server_end: usize = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (server, after) = rest.split_at(server_end);
+
+    // `rsplit_once` cuts at the last `@`, as a password may have one of its own.
+    match server.rsplit_once('@') {
+        Some((_login, server)) => format!("{scheme}://{server}{after}"),
+        None => url.to_string(),
+    }
+}
+
 /// If `address` starts with `https://` or `http://`, removes that and selects it
 /// in `scheme` instead, so it is never written twice.
 pub fn take_scheme(address: &mut String, scheme: &mut Scheme) {
@@ -129,6 +147,9 @@ pub fn remove_param(address: &mut String, index: usize) {
 /// Cuts the address into what comes before the query, the query if there is a
 /// `?`, and the `#fragment`, which may be empty.
 fn split_query(address: &str) -> (&str, Option<&str>, &str) {
+    // A space at either end would be in the middle once a param was added.
+    let address: &str = address.trim();
+
     // The fragment starts at the first `#`, and may have a `?` of its own.
     let fragment_start: usize = address.find('#').unwrap_or(address.len());
     let (before_fragment, fragment) = address.split_at(fragment_start);

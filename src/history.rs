@@ -7,6 +7,7 @@ use chrono::{DateTime, Local};
 use http::{Method, StatusCode};
 
 use crate::history_file;
+use crate::url_parts;
 
 /// How the latest call of an entry ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,8 +60,13 @@ impl History {
     }
 
     /// Notes a request that is going out now. A method and URL already listed
-    /// move to the end with the new time, so they are never listed twice.
+    /// move to the end with the new time, so they are never listed twice. A login
+    /// in the URL is not kept, as the file is plain text.
     pub fn record(&mut self, method: Method, url: String) {
+        // Done here, so that no caller can forget it. The new `url` takes the
+        // place of the old one for the rest of the function.
+        let url: String = url_parts::without_login(&url);
+
         // `retain` keeps the entries the closure answers `true` for, like PHP's
         // `array_filter`. Here that is every entry except an older copy of this.
         self.entries

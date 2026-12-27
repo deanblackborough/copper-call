@@ -1,6 +1,11 @@
 // Adds line breaks and indents to JSON, HTML and XML, for the Tidy view. Nothing
 // in here draws anything.
 
+use std::iter::Peekable;
+use std::str::Chars;
+
+use serde_json::value::RawValue;
+
 const INDENT: &str = "  ";
 
 // Stop indenting here, so that a strange page can't make the text enormous.
@@ -46,11 +51,108 @@ pub fn tidy(text: &str) -> Option<String> {
     }
 }
 
-/// `None` if the text turns out not to be valid JSON.
+/// JSON laid out over lines, or `None` if the text turns out not to be JSON.
+///
+/// The text is copied across piece by piece, rather than read into a value and
+/// written out again. A value can only hold one of two keys with the same name,
+/// so the other would vanish.
 fn tidy_json(text: &str) -> Option<String> {
-    // A `Value` holds any JSON, like the result of PHP's `json_decode`.
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    serde_json::to_string_pretty(&value).ok()
+    // A `RawValue` checks that the text is JSON without building anything from
+    // it. Everything below relies on that.
+    serde_json::from_str::<&RawValue>(text).ok()?;
+
+    let mut output: String = String::new();
+    // How many objects and lists we are inside.
+    let mut depth: usize = 0;
+    // `peekable` lets us look at the next character without taking it.
+    let mut characters: Peekable<Chars<'_>> = text.chars().peekable();
+
+    while let Some(character) = characters.next() {
+        match character {
+            '"' => {
+                let string: String = read_string(&mut characters);
+                output.push_str(&plain_escapes(string));
+            }
+            '{' | '[' => {
+                output.push(character);
+                skip_spaces(&mut characters);
+                // An empty object or list stays on one line, as `{}` or `[]`.
+                // `next_if` only takes the next character if the closure says so.
+                if let Some(closing) = characters.next_if(|next| matches!(next, '}' | ']')) {
+                    output.push(closing);
+                } else {
+                    depth += 1;
+                    new_line(&mut output, depth);
+                }
+            }
+            '}' | ']' => {
+                depth -= 1;
+                new_line(&mut output, depth);
+                output.push(character);
+            }
+            ',' => {
+                output.push(character);
+                new_line(&mut output, depth);
+            }
+            ':' => output.push_str(": "),
+            // The old spacing is dropped.
+            ' ' | '\t' | '\n' | '\r' => {}
+            // Numbers, `true`, `false` and `null` are copied as they are.
+            _ => output.push(character),
+        }
+    }
+
+    Some(output)
+}
+
+/// Takes the rest of a string, and gives back all of it, quotes included.
+fn read_string(characters: &mut Peekable<Chars<'_>>) -> String {
+    // The opening quote has already been taken.
+    let mut string: String = String::from('"');
+
+    while let Some(character) = characters.next() {
+        string.push(character);
+        match character {
+            // Whatever follows a `\` belongs to the string, even a quote. `extend`
+            // adds the next character if there is one.
+            '\\' => string.extend(characters.next()),
+            '"' => break,
+            _ => {}
+        }
+    }
+
+    string
+}
+
+/// Writes a string's escapes the plain way, so that `\/` shows as `/` and
+/// `\u00e9` as `é`. What the string holds doesn't change.
+fn plain_escapes(string: String) -> String {
+    if !string.contains('\\') {
+        return string;
+    }
+
+    // Reads the string, then writes it out again. `and_then` does the second
+    // only if the first worked.
+    serde_json::from_str::<String>(&string)
+        .and_then(|held| serde_json::to_string(&held))
+        // Half of a `\u` pair can't be read as text, so it stays as written.
+        .unwrap_or(string)
+}
+
+fn skip_spaces(characters: &mut Peekable<Chars<'_>>) {
+    while characters
+        .next_if(|next| next.is_ascii_whitespace())
+        .is_some()
+    {}
+}
+
+/// Ends a line of JSON and indents the next.
+fn new_line(output: &mut String, depth: usize) {
+    output.push('\n');
+    // Adds to the text in place, without making a new string for each line.
+    for _ in 0..depth.min(DEEPEST) {
+        output.push_str(INDENT);
+    }
 }
 
 /// Puts each tag on its own line, indented by how many elements it is inside.

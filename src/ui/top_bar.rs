@@ -124,8 +124,14 @@ fn draw_address_and_buttons(
         // the list of suggestions.
         let chosen_by_key: Option<String> = suggestions.handle_keys(ui);
 
+        // The field is given an id of our own, so that it can be asked about
+        // before it is drawn.
+        let field_id: egui::Id = egui::Id::unique("address");
+        trim_pasted_text(ui, field_id);
+
         // `address` is a `&mut String`, so typing changes the app's own text.
         let address_field: egui::TextEdit<'_> = egui::TextEdit::singleline(address)
+            .id(field_id)
             .hint_text("example.com")
             // Keeps the text in the middle of the box; this theme puts it at the top.
             .align(egui::Align2::LEFT_CENTER)
@@ -185,6 +191,26 @@ fn draw_address_and_buttons(
         }
     })
     .inner
+}
+
+/// Takes spaces and line breaks off the ends of text pasted into the field. A
+/// copied line often ends with a line break, which the field turns into a space,
+/// and that space is left in the middle of the URL once more is added after it.
+fn trim_pasted_text(ui: &egui::Ui, field_id: egui::Id) {
+    // A paste goes to whatever has the keyboard, so other fields' are left alone.
+    if !ui.memory(|memory| memory.has_focus(field_id)) {
+        return;
+    }
+
+    // `events` is what has happened since the last redraw. Changing it here
+    // changes what the field is about to be given.
+    ui.input_mut(|input| {
+        for event in &mut input.events {
+            if let egui::Event::Paste(text) = event {
+                *text = text.trim().to_string();
+            }
+        }
+    });
 }
 
 /// Draws the button, and returns `true` when it has just been clicked.

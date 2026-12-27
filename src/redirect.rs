@@ -4,7 +4,7 @@
 // anything.
 
 use http::{HeaderMap, Method, StatusCode, Uri, header};
-use url::Url;
+use url::{Origin, Url};
 
 /// A request on its way out. A redirect changes parts of it.
 pub struct Outgoing {
@@ -18,11 +18,14 @@ pub struct Outgoing {
 impl Outgoing {
     /// Turns this request into the one that a redirect asks for.
     pub fn follow(&mut self, status: StatusCode, url: Uri) {
+        // These are secrets for one server, so they are not passed to another.
+        // This has to be asked before `self.url` changes.
+        if !same_server(&self.url, &url) {
+            self.headers.remove(header::AUTHORIZATION);
+            self.headers.remove(header::COOKIE);
+        }
         self.url = url;
 
-        // These were meant for the address first asked for.
-        self.headers.remove(header::AUTHORIZATION);
-        self.headers.remove(header::COOKIE);
         // The body may be about to go, so this is worked out afresh.
         self.headers.remove(header::CONTENT_LENGTH);
 
@@ -40,6 +43,20 @@ impl Outgoing {
             self.body = None;
         }
     }
+}
+
+/// Whether two addresses have the same scheme, server name and port.
+fn same_server(first: &Uri, second: &Uri) -> bool {
+    let first: Option<Origin> = origin_of(first);
+    // `is_some`, so that two addresses that can't be read don't count as a match.
+    first.is_some() && first == origin_of(second)
+}
+
+/// The `url` crate calls those three an "origin". It fills in the usual port, so
+/// `https://example.com` and `https://example.com:443` come out the same.
+fn origin_of(address: &Uri) -> Option<Origin> {
+    let url: Url = Url::parse(&address.to_string()).ok()?;
+    Some(url.origin())
 }
 
 /// Where a reply says to go next, or `None` if it is one to show.
