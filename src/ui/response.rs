@@ -1,8 +1,11 @@
+// Only the response uses this, so it is in `src/ui/response/`.
+mod reply_text;
+
 use eframe::egui;
 use http::{HeaderMap, header};
 
-use crate::client::{CallState, Content, Reply};
-use crate::ui::{reply_text, tabs, text_area};
+use crate::sending::client::{CallState, Content, Reply};
+use crate::ui::{tabs, text_area};
 
 /// The tabs above the response. egui draws everything afresh each time, so which
 /// one is selected is ours to remember, and the app does.

@@ -1,7 +1,7 @@
 use eframe::egui;
 
-use crate::auth;
-use crate::header_rows::HeaderRow;
+use crate::request::auth;
+use crate::request::header_rows::HeaderRow;
 use crate::ui::request::Form;
 use crate::ui::theme;
 

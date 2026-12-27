@@ -1,10 +1,17 @@
+// The other tabs, and the row of name and value that two of them share. Only
+// this side of the window uses them, so they are in `src/ui/request/`.
+mod auth_editor;
+mod header_editor;
+mod pair_row;
+mod params_editor;
+
 use eframe::egui;
 use serde_json::value::RawValue;
 
-use crate::client::BodyFormat;
-use crate::header_rows::HeaderRow;
+use crate::request::header_rows::HeaderRow;
+use crate::sending::client::BodyFormat;
 use crate::tidy;
-use crate::ui::{auth_editor, header_editor, params_editor, tabs, text_area, theme};
+use crate::ui::{tabs, text_area, theme};
 
 /// The tabs above the request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

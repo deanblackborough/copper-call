@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use http::{HeaderMap, HeaderName, header};
 
-use crate::client::{Content, Reply};
+use crate::sending::client::{Content, Reply};
 
 pub fn headers(reply: &Reply) -> String {
     let mut text: String = String::from("Reply headers\n");

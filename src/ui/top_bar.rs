@@ -1,10 +1,15 @@
+// The list under the address field, in `src/ui/top_bar/`. It is `pub` because
+// the app keeps its state from one redraw to the next.
+pub mod url_suggestions;
+
 use eframe::egui;
 use http::Method;
 
+// `self` means this module.
+use self::url_suggestions::Suggestions;
 use crate::history::History;
+use crate::request::url_parts::{self, Scheme};
 use crate::ui::theme;
-use crate::ui::url_suggestions::{self, Suggestions};
-use crate::url_parts::{self, Scheme};
 
 // `&[Method]` is a "slice": a view of a list, with no length written in the type.
 const METHODS: &[Method] = &[

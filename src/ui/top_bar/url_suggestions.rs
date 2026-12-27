@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use crate::url_parts;
+use crate::request::url_parts;
 
 /// The most URLs offered at once.
 pub const LIMIT: usize = 8;

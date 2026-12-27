@@ -1,16 +1,12 @@
 // `mod` adds a file to the program. Unlike PHP's autoloading, a file is not
-// compiled until something declares it.
+// compiled until something declares it. A module can have parts of its own, kept
+// in a folder with its name, as `request.rs` and `request/` are.
 mod app;
-mod auth;
-mod client;
-mod curl;
-mod header_rows;
 mod history;
-mod history_file;
-mod redirect;
+mod request;
+mod sending;
 mod tidy;
 mod ui;
-mod url_parts;
 
 use app::CopperCallApp;
 use eframe::egui;

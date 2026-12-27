@@ -1,7 +1,7 @@
 use eframe::egui;
 
-use crate::header_rows::{self, HeaderRow};
-use crate::ui::pair_row::{self, RowEvent};
+use crate::request::header_rows::{self, HeaderRow};
+use crate::ui::request::pair_row::{self, RowEvent};
 use crate::ui::theme;
 
 /// Rows of name and value to type headers into.

@@ -3,7 +3,7 @@
 
 use http::{HeaderMap, HeaderName, HeaderValue, Method, header};
 
-use crate::client;
+use crate::sending::client;
 
 /// The command that sends what Copper Call would send.
 pub fn command(

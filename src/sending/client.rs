@@ -9,7 +9,7 @@ use http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, Uri, V
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::{Agent, Body, Timeout};
 
-use crate::redirect::{self, Outgoing};
+use crate::sending::redirect::{self, Outgoing};
 use crate::tidy;
 
 // `env!` reads these from `Cargo.toml` while compiling, giving "copper-call/0.1.0".

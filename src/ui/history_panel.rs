@@ -4,8 +4,8 @@ use eframe::egui::style::ScrollStyle;
 use http::{Method, StatusCode};
 
 use crate::history::{Entry, History, Outcome};
+use crate::request::url_parts;
 use crate::ui::{style, theme};
-use crate::url_parts;
 
 // How small each half of the column can be dragged.
 const SMALLEST_HISTORY: f32 = 135.0;

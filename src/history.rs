@@ -1,13 +1,15 @@
 // What has been sent, listed once for each method and URL. It is written to a
 // file after every change, so that it is still there next time.
 
+// Reading and writing that file is in `src/history/file.rs`.
+pub mod file;
+
 use std::path::PathBuf;
 
 use chrono::{DateTime, Local};
 use http::{Method, StatusCode};
 
-use crate::history_file;
-use crate::url_parts;
+use crate::request::url_parts;
 
 /// How the latest call of an entry ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,18 +39,18 @@ pub struct History {
     // below can change it.
     entries: Vec<Entry>,
     // Where changes are written. `None` keeps the history in memory only.
-    file: Option<PathBuf>,
+    path: Option<PathBuf>,
     // Why the file couldn't be read or written, to be shown.
     problem: Option<String>,
 }
 
 impl History {
-    /// Reads the history in `file`, and writes later changes to it.
-    pub fn kept_in(file: PathBuf) -> History {
-        match history_file::read(&file) {
+    /// Reads the history in the file at `path`, and writes later changes to it.
+    pub fn kept_in(path: PathBuf) -> History {
+        match file::read(&path) {
             Ok(entries) => History {
                 entries,
-                file: Some(file),
+                path: Some(path),
                 problem: None,
             },
             // Without knowing what is in the file, it is safer to leave it alone
@@ -160,11 +162,11 @@ impl History {
 
     /// Writes the history to its file, if it has one.
     fn save(&mut self) {
-        let Some(file) = &self.file else {
+        let Some(path) = &self.path else {
             return;
         };
         // `err` gives `None` when it worked, which also clears an old problem.
-        self.problem = history_file::write(file, &self.entries)
+        self.problem = file::write(path, &self.entries)
             .err()
             .map(|error| format!("History was not saved: {error}"));
     }

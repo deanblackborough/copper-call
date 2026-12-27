@@ -1,7 +1,7 @@
 use eframe::egui;
 
-use crate::ui::pair_row::{self, RowEvent};
-use crate::url_parts::{self, Param};
+use crate::request::url_parts::{self, Param};
+use crate::ui::request::pair_row::{self, RowEvent};
 
 /// Rows of name and value that stand for the query on the end of the URL.
 pub fn show(ui: &mut egui::Ui, address: &mut String) {

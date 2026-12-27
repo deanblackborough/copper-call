@@ -6,14 +6,12 @@ use http::{HeaderMap, Method, header};
 
 // `crate` means the top of this project, so `crate::ui` is `src/ui/` whichever
 // file you are in.
-use crate::auth;
-use crate::client::{self, CallState, Client, Reply};
-use crate::curl;
-use crate::header_rows;
-use crate::history::{History, Outcome};
-use crate::history_file;
-use crate::ui::{history_panel, request, response, style, top_bar, url_suggestions};
-use crate::url_parts::{self, Scheme};
+use crate::history::{self, History, Outcome};
+use crate::request::url_parts::{self, Scheme};
+use crate::request::{auth, curl, header_rows};
+use crate::sending::client::{self, CallState, Client, Reply};
+use crate::ui::top_bar::url_suggestions;
+use crate::ui::{history_panel, request, response, style, top_bar};
 
 // How long the Copy curl button says "Copied".
 const COPIED_FOR: Duration = Duration::from_secs(2);
@@ -48,8 +46,8 @@ impl CopperCallApp {
     /// `::` reaches something belonging to a type or a module, so this is called
     /// as `CopperCallApp::new()`. It is like PHP's static `::`.
     pub fn new() -> CopperCallApp {
-        let history: History = match history_file::default_path() {
-            Some(file) => History::kept_in(file),
+        let history: History = match history::file::default_path() {
+            Some(path) => History::kept_in(path),
             // No home folder to keep it in.
             None => History::default(),
         };
