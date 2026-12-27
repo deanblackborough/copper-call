@@ -17,8 +17,10 @@ const ENCODED: &AsciiSet = &CONTROLS
     .add(b'>');
 
 /// The start of a URL, chosen from the dropdown.
-// `Copy` means assigning a `Scheme` copies it, like a number. `Method` can't do
-// that, which is why it needed `clone`.
+// `derive` writes the code for common abilities. `Debug` prints a value for
+// programmers, `PartialEq` and `Eq` allow `==`, and `Default` gives a starting
+// value. `Copy` means assigning a `Scheme` copies it, like a number. `Method`
+// can't do that, which is why the top bar has to `clone` one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scheme {
     #[default]
@@ -38,7 +40,8 @@ impl Scheme {
 
 /// Puts the two halves together, ready to send.
 pub fn full_url(scheme: Scheme, address: &str) -> String {
-    // `format!` builds a new `String`. `trim` leaves out spaces at both ends.
+    // `format!` builds a new `String`. A name ending in `!` is a "macro", which
+    // writes code for us while compiling. `trim` leaves out spaces at both ends.
     format!("{}{}", scheme.prefix(), address.trim())
 }
 
@@ -59,7 +62,7 @@ pub fn without_login(url: &str) -> String {
     // The server's name ends where the path, query or fragment starts. An `@`
     // after that, as in `?email=a@b.com`, is not a login.
     let server_end: usize = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (server, after) = rest.split_at(server_end);
+    let (server, after): (&str, &str) = rest.split_at(server_end);
 
     // `rsplit_once` cuts at the last `@`, as a password may have one of its own.
     match server.rsplit_once('@') {
@@ -109,7 +112,7 @@ pub fn params(address: &str) -> Vec<Param> {
         .iter()
         .map(|segment| {
             // With no `=`, it is all name.
-            let (name, value) = segment.split_once('=').unwrap_or((segment, ""));
+            let (name, value): (&str, &str) = segment.split_once('=').unwrap_or((segment, ""));
             Param {
                 name: decode(name),
                 value: decode(value),
@@ -128,7 +131,8 @@ pub fn set_param(address: &mut String, index: usize, param: &Param) {
     };
 
     let mut segments: Vec<String> = segments(address);
-    // `get_mut` gives `None` rather than crashing when there is no such item.
+    // `get_mut` gives `None` when there is no such item. `segments[index]` would
+    // "panic" instead, which is Rust stopping with an error.
     match segments.get_mut(index) {
         Some(existing) => *existing = segment,
         None => segments.push(segment),
@@ -152,7 +156,7 @@ fn split_query(address: &str) -> (&str, Option<&str>, &str) {
 
     // The fragment starts at the first `#`, and may have a `?` of its own.
     let fragment_start: usize = address.find('#').unwrap_or(address.len());
-    let (before_fragment, fragment) = address.split_at(fragment_start);
+    let (before_fragment, fragment): (&str, &str) = address.split_at(fragment_start);
 
     match before_fragment.split_once('?') {
         Some((base, query)) => (base, Some(query), fragment),
@@ -169,7 +173,7 @@ fn segments(address: &str) -> Vec<String> {
 }
 
 fn write_query(address: &mut String, segments: &[String]) {
-    let (base, _, fragment) = split_query(address);
+    let (base, _, fragment): (&str, Option<&str>, &str) = split_query(address);
     let query: String = segments.join("&");
     // No params, no `?`.
     let question_mark: &str = if query.is_empty() { "" } else { "?" };

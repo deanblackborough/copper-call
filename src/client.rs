@@ -180,8 +180,10 @@ impl Client {
         format: BodyFormat,
         typed_headers: HeaderMap,
     ) -> Result<Reply, ureq::Error> {
-        // `parse` makes whatever type is asked for on the left, here a `Uri`.
-        // A `?` hands any error straight back to whoever called us.
+        // `parse` can make many types from text, and `::<Uri>` (the "turbofish")
+        // says which. A `?` hands an error straight back to whoever called us,
+        // turned into their type of error if Rust knows how. It doesn't know how
+        // from this one, so `map_err` first makes it an `http::Error`.
         let asked_for: Uri = url.parse::<Uri>().map_err(http::Error::from)?;
         let headers: HeaderMap = headers_to_send(format, body, typed_headers);
         // `then` gives `Some` of what the closure returns, or `None` if false.
@@ -315,6 +317,8 @@ fn read_content(
 /// The headers we set by ourselves. Left alone, `ureq` would add its own, and we
 /// could not say what had been sent.
 fn our_headers(format: BodyFormat, body: &str) -> HeaderMap {
+    // `'static` means the text is built into the program, so it lasts for as
+    // long as the program runs.
     let accept: &'static str = match format {
         BodyFormat::Raw => "*/*",
         BodyFormat::Json => "application/json",
@@ -333,8 +337,9 @@ fn our_headers(format: BodyFormat, body: &str) -> HeaderMap {
     headers
 }
 
-/// The headers we set, plus the two `ureq` adds when we haven't, worked out the
-/// way it does.
+/// The headers we set, plus `host` and `content-length`, which `ureq` adds when
+/// we haven't, worked out the way it does. It also makes an `authorization`
+/// header from a login in the URL, which is not listed here.
 fn headers_as_sent(url: &Uri, set: HeaderMap, body_length: Option<usize>) -> HeaderMap {
     let mut headers: HeaderMap = HeaderMap::new();
 

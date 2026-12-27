@@ -18,6 +18,7 @@ impl HeaderRow {
 
 /// The rows as headers, or what is wrong with one of them.
 pub fn to_header_map(rows: &[HeaderRow]) -> Result<HeaderMap, String> {
+    // A variable can't be changed after `let` unless it is declared `mut`.
     let mut headers: HeaderMap = HeaderMap::new();
 
     for row in rows {

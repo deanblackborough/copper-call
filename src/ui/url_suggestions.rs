@@ -60,7 +60,7 @@ impl Suggestions {
         if !take_key(ui, egui::Key::Enter) {
             return None;
         }
-        // `get` gives `None` rather than crash if there is no such row.
+        // `get` gives `None` if there is no such row, rather than panic.
         let url: Option<String> = self.urls.get(row).cloned();
         self.close();
         url

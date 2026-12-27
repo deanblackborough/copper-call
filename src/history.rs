@@ -24,7 +24,8 @@ pub enum Outcome {
 pub struct Entry {
     pub method: Method,
     pub url: String,
-    // `<Local>` is the time zone: the one your computer is set to.
+    // `DateTime` is "generic": the type in `<>` is its time zone. `Local` is the
+    // one your computer is set to.
     pub sent_at: DateTime<Local>,
     pub outcome: Outcome,
 }
@@ -63,8 +64,8 @@ impl History {
     /// move to the end with the new time, so they are never listed twice. A login
     /// in the URL is not kept, as the file is plain text.
     pub fn record(&mut self, method: Method, url: String) {
-        // Done here, so that no caller can forget it. The new `url` takes the
-        // place of the old one for the rest of the function.
+        // Done here, so that no caller can forget it. A second `url` hides the
+        // first for the rest of the function, which is called "shadowing".
         let url: String = url_parts::without_login(&url);
 
         // `retain` keeps the entries the closure answers `true` for, like PHP's

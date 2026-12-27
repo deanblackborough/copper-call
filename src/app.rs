@@ -1,11 +1,13 @@
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 use http::{HeaderMap, Method, header};
 
-// `crate` means the top of this project, so this is `src/ui/` from anywhere.
+// `crate` means the top of this project, so `crate::ui` is `src/ui/` whichever
+// file you are in.
 use crate::auth;
-use crate::client::{self, CallState, Client};
+use crate::client::{self, CallState, Client, Reply};
 use crate::curl;
 use crate::header_rows;
 use crate::history::{History, Outcome};
@@ -16,8 +18,9 @@ use crate::url_parts::{self, Scheme};
 // How long the Copy curl button says "Copied".
 const COPIED_FOR: Duration = Duration::from_secs(2);
 
-// `Default` builds the struct from each field's own default value: empty text,
-// `GET` for a `Method` and `Https` for a `Scheme`.
+// A `struct` holds data, and an `impl` block gives it functions. PHP puts both in
+// a class. `Default` builds the struct from each field's own default value: empty
+// text, `GET` for a `Method` and `Https` for a `Scheme`.
 #[derive(Default)]
 pub struct CopperCallApp {
     method: Method,
@@ -32,7 +35,8 @@ pub struct CopperCallApp {
     response_tab: response::Tab,
     response_format: response::Format,
     history: History,
-    // When a `curl` command was last copied.
+    // When a `curl` command was last copied. An `Option` is either `Some` with a
+    // value, or `None`. Rust has no `null`.
     copied_at: Option<Instant>,
     // The past URLs offered under the address field.
     suggestions: url_suggestions::Suggestions,
@@ -40,6 +44,9 @@ pub struct CopperCallApp {
 
 impl CopperCallApp {
     /// The app as it starts: empty, apart from the history kept from last time.
+    ///
+    /// `::` reaches something belonging to a type or a module, so this is called
+    /// as `CopperCallApp::new()`. It is like PHP's static `::`.
     pub fn new() -> CopperCallApp {
         let history: History = match history_file::default_path() {
             Some(file) => History::kept_in(file),
@@ -62,6 +69,7 @@ impl CopperCallApp {
             headers.entry(header::AUTHORIZATION).or_insert(value);
         }
 
+        // A function's last line, with no `;`, is what it returns.
         Ok(headers)
     }
 
@@ -71,8 +79,9 @@ impl CopperCallApp {
         if let Some(copied_at) = self.copied_at
             && let Some(time_left) = COPIED_FOR.checked_sub(copied_at.elapsed())
         {
-            // egui only redraws when asked. Asking on every redraw while the
-            // label is up means the change back isn't missed.
+            // egui only redraws when something happens, or when asked. Asking on
+            // every redraw while the label is up means the change back isn't
+            // missed.
             context.request_repaint_after(time_left);
             return top_bar::CurlButton::Copied;
         }
@@ -132,7 +141,8 @@ impl CopperCallApp {
             self.history.record(self.method.clone(), url.clone());
         }
 
-        let receiver = self.client.send_in_background(
+        // Our end of the channel that the reply will come back on.
+        let receiver: Receiver<Result<Reply, ureq::Error>> = self.client.send_in_background(
             self.method.clone(),
             url,
             self.request_form.body.clone(),

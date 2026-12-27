@@ -92,9 +92,9 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
             // it backwards to show the newest first.
             for entry in entries.iter().rev().skip(in_view.start).take(in_view.len()) {
                 if draw_entry(ui, entry) {
-                    // A closure can change a variable from outside it, with no
-                    // equivalent of PHP's `use (&$clicked)`. The list is only
-                    // borrowed, so these are copies.
+                    // A closure can change a variable from around it, with no
+                    // need for anything like PHP's `use (&$clicked)`. The list
+                    // is only borrowed, so `clone` makes copies to hand back.
                     clicked = Some((entry.method.clone(), entry.url.clone()));
                 }
             }

@@ -307,7 +307,7 @@ fn split_markup(text: &str) -> Vec<Piece<'_>> {
 /// A `<` only begins a tag if a name, `/`, `!` or `?` comes next. So the one in
 /// `a < b` is just text.
 fn starts_a_tag(text: &str) -> bool {
-    let mut characters = text.chars();
+    let mut characters: Chars<'_> = text.chars();
     characters.next() == Some('<')
         && characters
             .next()

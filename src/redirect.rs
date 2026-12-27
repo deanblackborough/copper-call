@@ -31,7 +31,9 @@ impl Outgoing {
 
         // 307 and 308 mean "the same request, over there", so nothing else
         // changes. The older codes turn it into a `GET` with no body, except
-        // that `HEAD` stays `HEAD`.
+        // that `HEAD` stays `HEAD`. Browsers only do that to a `POST` on a 301
+        // or 302. We do it to any method, so that a `DELETE` is only repeated
+        // when the server asks for that with a 307 or 308.
         let same_request: bool = matches!(
             status,
             StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT

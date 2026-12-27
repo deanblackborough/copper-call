@@ -32,7 +32,7 @@ pub fn details(reply: &Reply) -> String {
     };
 
     // A `\` at the end of a line joins it to the next, skipping the indent.
-    // `{:?}` writes a value the way a programmer would see it: "HTTP/1.1".
+    // `{:?}` uses a value's `Debug` form, meant for programmers: "HTTP/1.1".
     format!(
         "HTTP version: {:?}\n\
          \n\

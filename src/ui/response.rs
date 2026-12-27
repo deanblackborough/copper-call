@@ -4,8 +4,8 @@ use http::{HeaderMap, header};
 use crate::client::{CallState, Content, Reply};
 use crate::ui::{reply_text, tabs, text_area};
 
-/// The tabs above the response. The app keeps which one is selected, because
-/// egui draws everything afresh each time and remembers nothing of ours.
+/// The tabs above the response. egui draws everything afresh each time, so which
+/// one is selected is ours to remember, and the app does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -145,8 +145,9 @@ fn draw_status_bar(ui: &mut egui::Ui, status: &str) {
 }
 
 fn draw_body(ui: &mut egui::Ui, body: &str) {
-    // A `&str` cannot be changed, so this area is read-only. Its text can still
-    // be selected and copied.
+    // egui asks for a `&mut` to something holding text. The text behind a `&str`
+    // can't be changed, so given one, egui makes the area read-only. The text
+    // can still be selected and copied.
     let mut read_only_body: &str = body;
     text_area::show(ui, "response", "", &mut read_only_body);
 }
