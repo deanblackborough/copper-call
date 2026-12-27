@@ -2,6 +2,9 @@
 // had without reading through those before it. Tidy and the JSON view show one.
 // Nothing in here draws anything.
 
+// Lives in `src/text_lines/`. `pub` lets the Raw view reach it.
+pub mod wrap;
+
 // The most of one line that is shown, in characters.
 const LONGEST_SHOWN: usize = 2_000;
 

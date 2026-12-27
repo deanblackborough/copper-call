@@ -2,7 +2,9 @@
 pub mod copy_button;
 mod details_view;
 mod line_view;
+mod raw_view;
 mod reply_text;
+mod tall_scroll;
 
 use eframe::egui;
 use http::{HeaderMap, header};
@@ -38,11 +40,13 @@ pub enum Format {
     Json,
 }
 
-/// What goes in the response body area. Both kinds borrow from the call state,
+/// What goes in the response body area. Every kind borrows from the call state,
 /// which the lifetime `'a` tells the compiler.
 enum Shown<'a> {
-    // Drawn whole, in a text box.
+    // A short message of ours, drawn whole in a text box.
     Text(&'a str),
+    // The reply as it arrived, wrapped to fit.
+    Wrapped(&'a str),
     // Drawn a line at a time, in colour or not.
     Lines(&'a TextLines, Look),
 }
@@ -175,7 +179,7 @@ fn text_to_copy<'a>(call_state: &CallState, body: &Shown<'a>) -> Option<&'a str>
     }
 
     let text: &'a str = match body {
-        Shown::Text(text) => text,
+        Shown::Text(text) | Shown::Wrapped(text) => text,
         Shown::Lines(lines, _) => lines.text(),
     };
 
@@ -229,6 +233,7 @@ fn draw_status_bar(
 fn draw_body(ui: &mut egui::Ui, body: Shown<'_>, reply_number: u64) {
     match body {
         Shown::Text(text) => draw_text(ui, text),
+        Shown::Wrapped(text) => raw_view::show(ui, text, reply_number),
         Shown::Lines(lines, look) => line_view::show(ui, lines, look, reply_number),
     }
 }
@@ -259,7 +264,7 @@ fn shown_body(content: &Content, format: Format) -> (Shown<'_>, Option<Part>) {
             // is nothing to time.
             (Format::Raw, _) | (_, None) => {
                 let part: Option<Part> = (!text.is_empty()).then_some(Part::ResponseRaw);
-                (Shown::Text(text), part)
+                (Shown::Wrapped(text), part)
             }
         },
         Content::TooLarge => (

@@ -1,12 +1,11 @@
 // Text drawn a line at a time, for the JSON view and for Tidy. Only the lines on
 // screen are drawn, so a long reply costs no more to draw than a short one.
 
-use std::sync::Arc;
-
 use eframe::egui;
 use eframe::egui::text::LayoutJob;
 
 use crate::text_lines::{self, TextLines};
+use crate::ui::response::tall_scroll::{self, line_height};
 use crate::ui::text_area::Look;
 use crate::ui::{json_colour, style, theme};
 
@@ -31,15 +30,7 @@ fn draw_rows(ui: &mut egui::Ui, lines: &TextLines, look: Look, reply_number: u64
     let character_width: f32 = ui.fonts_mut(|fonts| fonts.glyph_width(&font, ' '));
     let width: f32 = lines.widest() as f32 * character_width;
 
-    // egui holds a scroll position as an `f32`. Past about 16 million points that
-    // can only hold every other whole number, so near the end of a long reply a
-    // slow scroll would be lost. We keep the position ourselves as an `f64`, and
-    // give egui a copy for its scroll bar. `get_temp` and `insert_temp` keep any
-    // value of ours in egui's memory, under an id.
     let position_id: egui::Id = ui.make_persistent_id(("response_lines_position", reply_number));
-    let position: f64 = ui
-        .data(|data| data.get_temp(position_id))
-        .unwrap_or_default();
 
     // egui remembers how far each scroll area has been scrolled by its id. A new
     // id for each reply starts each one at the top left. Tidy and JSON share it,
@@ -47,55 +38,22 @@ fn draw_rows(ui: &mut egui::Ui, lines: &TextLines, look: Look, reply_number: u64
     let scroll_area: egui::ScrollArea = egui::ScrollArea::both()
         .id_salt(("response_lines", reply_number))
         // Without this the box would shrink to the width of the lines in it.
-        .auto_shrink(false)
-        .vertical_scroll_offset(position as f32);
+        .auto_shrink(false);
 
     // One more row than there are lines, so that at the very end the sideways
     // scroll bar has a blank one to sit on.
     let height: f32 = (lines.count() + 1) as f32 * row_height;
 
-    // Where the top of the view is on screen.
-    let view_top: f32 = ui.available_rect_before_wrap().top();
-    // How far the wheel or trackpad has moved, read before the scroll area takes
-    // it and sets it to zero.
-    let wheel: f32 = ui.input(|input| input.smooth_scroll_delta().y);
-
-    let output: egui::scroll_area::ScrollAreaOutput<()> =
-        scroll_area.show_viewport(ui, |ui, viewport| {
+    tall_scroll::show(
+        ui,
+        scroll_area,
+        position_id,
+        height,
+        |ui, position, view| {
             ui.set_min_width(width);
-            ui.set_height(height);
-            let view: egui::Rangef = egui::Rangef::new(view_top, view_top + viewport.height());
             draw_rows_in_view(ui, lines, look, position, view);
-        });
-
-    let taken: bool = wheel != 0.0 && ui.input(|input| input.smooth_scroll_delta().y) == 0.0;
-    let end: f32 = output.content_size.y - output.inner_rect.height();
-    let moved_to: f64 = next_position(
-        position,
-        output.state.unclamped_offset().y,
-        end,
-        taken.then_some(wheel),
+        },
     );
-
-    if moved_to != position {
-        ui.data_mut(|data| data.insert_temp(position_id, moved_to));
-        // This redraw showed the old position.
-        ui.ctx().request_repaint();
-    }
-}
-
-/// How tall egui draws a line. It rounds that to whole pixels, so it can differ
-/// from the font's own figure, `text_style_height`, by enough to make scrolling
-/// stutter.
-fn line_height(ui: &egui::Ui) -> f32 {
-    let font: egui::FontId = egui::TextStyle::Monospace.resolve(ui.style());
-    // A "galley" is text laid out and ready to draw. The colour makes no
-    // difference to its size.
-    let galley: Arc<egui::Galley> =
-        ui.painter()
-            .layout_no_wrap(String::from(" "), font, egui::Color32::WHITE);
-
-    galley.size().y
 }
 
 /// Draws the lines on screen, placing them from the top of the view. Placed from
@@ -133,25 +91,6 @@ fn draw_rows_in_view(
             }
         }
     });
-}
-
-/// Where our scroll position goes after a redraw. `egui_position` is where egui
-/// now has it, and `wheel` is how far the wheel moved it, if it did.
-fn next_position(position: f64, egui_position: f32, end: f32, wheel: Option<f32>) -> f64 {
-    match wheel {
-        // egui lets a trackpad pull a little past an end. While it is pulling
-        // further, egui's figure is the one to follow. A wheel above zero moves
-        // towards the top.
-        Some(wheel)
-            if !(egui_position < 0.0 && wheel > 0.0 || egui_position > end && wheel < 0.0) =>
-        {
-            // Our own sum, as egui's loses small steps.
-            (position - f64::from(wheel)).clamp(0.0, f64::from(end.max(0.0)))
-        }
-        // Moved some other way, such as by the scroll bar or springing back.
-        _ if egui_position != position as f32 => f64::from(egui_position),
-        _ => position,
-    }
 }
 
 fn draw_line(ui: &mut egui::Ui, line: &str, look: Look) {
