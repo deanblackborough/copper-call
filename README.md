@@ -6,16 +6,17 @@
 
 ## What is it?
 
-A fast, responsive HTTP client powered by Rust.
+A fast, responsive HTTP client powered by Rust. It has no accounts, analytics or adverts, and sends only the requests you
+make ([privacy](PRIVACY.md)).
+
+![A GET request with its response and the request history](app_store/screenshots/1-get-request.png)
 
 ## Why does it exist?
 
 Some "other" clients are slow and bursting with features I don't need. I am taking this opportunity to build what I want
 and build something in Rust.
 
-The app is being built using  [egui](https://github.com/emilk/egui). It is very early right now, I've got the basics
-working
-and am fleshing out the features I want.
+The app is built using [egui](https://github.com/emilk/egui).
 
 ## Features
 
@@ -30,15 +31,16 @@ and am fleshing out the features I want.
 - The app's own memory use and drawing times, on the Details tab
 - A history of what you have sent, which also suggests URLs as you type
 - Copy any request as a `curl` command, or the response body as you're viewing it
+- Command-Return to send, and the usual macOS menus, with zoom
+
+![A POST request with a JSON body and an error response](app_store/screenshots/2-post-request.png)
+
+![The Details tab, showing memory use and drawing times](app_store/screenshots/3-details.png)
 
 ## What is next?
 
-More to come over the next few weeks and months. This is a small project that will be worked on sporadically between my
-main commitments and working on [Prune](https://github.com/deanblackborough/Prune), my experimental 2D game engine.
-
-![A GET request with its response and the request history](screenshots/get-request.png)
-
-![A POST request with a JSON body and an error response](screenshots/post-request.png)
+A free release on the Mac App Store. This is a small project that will be worked on sporadically between my main
+commitments and working on [Prune](https://github.com/deanblackborough/Prune), my experimental 2D game engine.
 
 ## Running it
 
@@ -81,3 +83,7 @@ After changing dependencies or `LICENSE`, write that list again, or the build sc
 ```bash
 licences/generate.sh
 ```
+
+## Licence
+
+[MIT](LICENSE)
