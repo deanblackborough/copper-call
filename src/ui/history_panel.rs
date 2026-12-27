@@ -5,11 +5,15 @@ use http::{Method, StatusCode};
 
 use crate::history::{Entry, History, Outcome};
 use crate::request::url_parts;
+use crate::ui::about::About;
 use crate::ui::{style, theme};
 
 // How small each half of the column can be dragged.
 const SMALLEST_HISTORY: f32 = 135.0;
 const SMALLEST_REQUEST: f32 = 150.0;
+
+// The row with "History" and the About button.
+const HEADING_HEIGHT: f32 = 22.0;
 
 // Every row is this tall, which lets the list work out which ones are in view.
 const ROW_HEIGHT: f32 = 24.0;
@@ -18,8 +22,9 @@ const ROW_CORNERS: u8 = 4;
 
 /// The history of sent requests, across the bottom of the space it is given.
 /// `&History` borrows the app's history to read it, without copying it. When a
-/// row is clicked, hands back a copy of its method and URL.
-pub fn show(ui: &mut egui::Ui, history: &History) -> Option<(Method, String)> {
+/// row is clicked, hands back a copy of its method and URL. The About button is
+/// drawn here too, beside the heading.
+pub fn show(ui: &mut egui::Ui, history: &History, about: &mut About) -> Option<(Method, String)> {
     let height: f32 = ui.available_height();
 
     // A gap between the dividing line and the heading. `..` fills the other
@@ -41,8 +46,7 @@ pub fn show(ui: &mut egui::Ui, history: &History) -> Option<(Method, String)> {
     // What the closure returns comes back in the `inner` field.
     panel
         .show(ui, |ui| {
-            // Muted, like the section headings in Prune.
-            ui.weak("History");
+            draw_heading(ui, about);
             if let Some(problem) = history.problem() {
                 let text: egui::RichText = egui::RichText::new(problem).color(theme::WARNING);
                 ui.add(egui::Label::new(text).truncate());
@@ -50,6 +54,24 @@ pub fn show(ui: &mut egui::Ui, history: &History) -> Option<(Method, String)> {
             draw_list(ui, history.entries())
         })
         .inner
+}
+
+fn draw_heading(ui: &mut egui::Ui, about: &mut About) {
+    // A `scope` is a part of the window whose changes to the style end with it.
+    ui.scope(|ui| {
+        // Keeps the row about as tall as its words, so the list isn't pushed down.
+        ui.spacing_mut().interact_size.y = HEADING_HEIGHT;
+        ui.spacing_mut().button_padding.y = 1.0;
+
+        ui.horizontal(|ui| {
+            // Muted, like the section headings in Prune.
+            ui.weak("History");
+
+            // Right to left, which puts the button against the far edge.
+            let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(right_to_left, |ui| about.button(ui));
+        });
+    });
 }
 
 fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {

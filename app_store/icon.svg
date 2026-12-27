@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The app's icon: a copper C for the name, with a request going out and a reply
+     coming back. The rounded square is the size and place macOS icons use, with
+     the space round it left clear. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34244A"/>
+      <stop offset="1" stop-color="#120E18"/>
+    </linearGradient>
+    <!-- Measured across the whole picture, so the C shades as one piece. -->
+    <linearGradient id="copper" gradientUnits="userSpaceOnUse" x1="280" y1="230" x2="640" y2="800">
+      <stop offset="0" stop-color="#FFC9A0"/>
+      <stop offset="0.5" stop-color="#D9824C"/>
+      <stop offset="1" stop-color="#99492A"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#background)"/>
+  <rect x="103" y="103" width="818" height="818" rx="182" fill="none" stroke="#4D3666" stroke-width="6"/>
+
+  <!-- The C: most of a circle, centred, open on the right. -->
+  <path d="M 644 324 A 230 230 0 1 0 644 700" fill="none" stroke="url(#copper)" stroke-width="112" stroke-linecap="round"/>
+
+  <g fill="none" stroke="#EDE6F5" stroke-width="50" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Out. -->
+    <path d="M 452 448 H 778 M 724 394 L 778 448 L 724 502"/>
+    <!-- Back. -->
+    <path d="M 778 576 H 452 M 506 522 L 452 576 L 506 630"/>
+  </g>
+</svg>

@@ -45,6 +45,33 @@ pub fn full_url(scheme: Scheme, address: &str) -> String {
     format!("{}{}", scheme.prefix(), address.trim())
 }
 
+/// Why `address` can't be sent, in words, or `None` if there is nothing wrong
+/// that we can tell before trying.
+// `&'static str` is text built into the program, so it lasts as long as the
+// program does, and can be handed out without copying it.
+pub fn problem(address: &str) -> Option<&'static str> {
+    // Spaces at both ends are taken off before sending, so they do no harm.
+    let address: &str = address.trim();
+    if address.is_empty() {
+        return Some("Type a URL first");
+    }
+    // Filling in Params before typing a server name gives `?page=2`.
+    if address.starts_with(['/', '?', '#']) {
+        return Some("The URL has no server name. Start it with one, such as example.com.");
+    }
+
+    // What follows a `#` is never sent, so a space there does no harm.
+    let sent: &str = address
+        .split_once('#')
+        .map_or(address, |(sent, _fragment)| sent);
+    // `char::is_whitespace` is true for tabs and line breaks too.
+    if sent.contains(char::is_whitespace) {
+        return Some("The URL has a space in it. In a path or query, write it as %20.");
+    }
+
+    None
+}
+
 /// A URL with `https://` taken off the front, to save room where it is shown.
 /// `http://` is left on, so the unusual one stands out.
 pub fn without_https(url: &str) -> &str {

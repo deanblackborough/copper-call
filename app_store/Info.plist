@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What macOS and the App Store need to know about the app. `build.sh` copies
+     this into it, and adds the version and the oldest macOS it runs on. -->
+<plist version="1.0">
+<dict>
+    <!-- What macOS knows the app by. It can't change once the app is in the App Store. -->
+    <key>CFBundleIdentifier</key>
+    <string>com.deanblackborough.copper-call</string>
+    <key>CFBundleName</key>
+    <string>Copper Call</string>
+    <key>CFBundleDisplayName</key>
+    <string>Copper Call</string>
+    <!-- The program in `Contents/MacOS`. -->
+    <key>CFBundleExecutable</key>
+    <string>Copper Call</string>
+    <!-- The `.icns` file in `Contents/Resources`. -->
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array>
+        <string>MacOSX</string>
+    </array>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.developer-tools</string>
+    <!-- Draws sharply on Retina screens. -->
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Dean Blackborough</string>
+    <!-- Shown when macOS asks whether the app may reach the local network. -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Copper Call sends the requests you make, including ones to addresses on your local network.</string>
+</dict>
+</plist>

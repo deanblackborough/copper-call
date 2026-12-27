@@ -2,6 +2,10 @@
 name = "copper-call"
 version = "0.2.0"
 edition = "2024"
+# The same as `LICENSE`.
+license = "MIT"
+# It is an app, so `cargo publish` should never send it to crates.io.
+publish = false
 
 [dependencies]
 # The dates and times in the history. Its `serde` feature lets one be written to
@@ -31,3 +35,6 @@ url = "2.5.9"
 # already depends on it, so it is nothing new to download.
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+muda = { version = "0.22.3", default-features = false }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
