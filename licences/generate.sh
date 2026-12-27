@@ -1,6 +1,7 @@
 #!/bin/bash
-# Writes `licences/third-party.txt`: the licences of the code and fonts built into
-# the app, which the About window shows. Run it after changing dependencies.
+# Writes `licences/third-party.txt`, which the About window shows: the app's own
+# licence, then those of the code and fonts built into it. Run it after changing
+# dependencies or `LICENSE`.
 #
 # Needs `cargo-about`, which is installed once with:
 #   cargo install cargo-about --version 0.9.3 --locked --features cli
@@ -60,7 +61,12 @@ section() {
 # - Long lines are folded at spaces to 80 characters, and spaces at the ends of
 #   lines taken off.
 {
-    echo "Copper Call is built with the fonts and Rust crates listed here, each under"
+    # Our own licence comes first.
+    echo "Copper Call"
+    echo
+    cat LICENSE
+    printf '\n%s\n\n' "$rule"
+    echo "Copper Call is built with the fonts and Rust crates listed below, each under"
     echo "the licence given with it."
     echo
     # The Apache licence, which `winit` has, asks that changes to it are stated.

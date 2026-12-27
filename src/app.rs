@@ -7,6 +7,8 @@ use http::{HeaderMap, Method, header};
 // `crate` means the top of this project, so `crate::ui` is `src/ui/` whichever
 // file you are in.
 use crate::history::{self, History, Outcome};
+#[cfg(target_os = "macos")]
+use crate::menu_bar::{Command, MenuBar};
 use crate::performance::Performance;
 use crate::performance::memory::Holdings;
 use crate::performance::timings::{Part, Timings};
@@ -16,6 +18,7 @@ use crate::sending::client::{self, CallState, Client, Content, Reply};
 use crate::ui::about::About;
 use crate::ui::response::copy_button::CopyButton;
 use crate::ui::top_bar::url_suggestions;
+use crate::ui::zoom;
 use crate::ui::{history_panel, request, response, style, top_bar};
 
 // A `struct` holds data, and an `impl` block gives it functions. PHP puts both in
@@ -48,6 +51,9 @@ pub struct CopperCallApp {
     suggestions: url_suggestions::Suggestions,
     // The About button and its window.
     about: About,
+    // The menu bar, once `with_menu_bar` has put it up.
+    #[cfg(target_os = "macos")]
+    menu_bar: Option<MenuBar>,
 }
 
 impl CopperCallApp {
@@ -65,6 +71,33 @@ impl CopperCallApp {
         CopperCallApp {
             history,
             ..CopperCallApp::default()
+        }
+    }
+
+    /// The same app, with its menu bar put up. It is apart from `new` because
+    /// this needs the window system running.
+    #[cfg(target_os = "macos")]
+    pub fn with_menu_bar(self, context: &egui::Context) -> muda::Result<CopperCallApp> {
+        Ok(CopperCallApp {
+            menu_bar: Some(MenuBar::new(context.clone())?),
+            ..self
+        })
+    }
+
+    /// Carries out what has been picked from the menu bar.
+    #[cfg(target_os = "macos")]
+    fn follow_menu_bar(&mut self, context: &egui::Context) {
+        // `while let` goes round for as long as there is another.
+        while let Some(command) = self.menu_bar.as_ref().and_then(MenuBar::next_command) {
+            match command {
+                Command::About => {
+                    // It opens inside the window, which may be in the Dock.
+                    context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    self.about.open();
+                }
+                Command::Edit(edit) => edit.carry_out(context),
+                Command::Zoom(zoom) => zoom.carry_out(context),
+            }
         }
     }
 
@@ -205,7 +238,10 @@ impl CopperCallApp {
 impl eframe::App for CopperCallApp {
     /// eframe calls this before each redraw. It is the place for work that is
     /// not drawing.
-    fn logic(&mut self, _context: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "macos")]
+        self.follow_menu_bar(context);
+
         // Each new reply picks the view that suits it. You can still click another.
         if let Some(reply) = self.call_state.check_for_reply() {
             self.response_format = response::Format::suiting(&reply.reply_headers);
@@ -234,6 +270,12 @@ impl eframe::App for CopperCallApp {
         if let Some(seconds) = frame.info().cpu_usage {
             let took: Duration = Duration::from_secs_f32(seconds);
             self.timings.note(Part::WholeRedraw, took);
+        }
+
+        zoom::keep_within_window(ui.ctx());
+        #[cfg(target_os = "macos")]
+        if let Some(menu_bar) = &self.menu_bar {
+            menu_bar.allow_zoom_in(zoom::can_zoom_in(ui.ctx()));
         }
 
         // Panels claim space in the order they are added. The central panel

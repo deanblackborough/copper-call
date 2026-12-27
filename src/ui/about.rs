@@ -9,7 +9,11 @@ use crate::ui::style;
 
 // Also given in the App Store listing. The page is `PRIVACY.md`, on `main`.
 const PRIVACY_URL: &str = "https://github.com/deanblackborough/copper-call/blob/main/PRIVACY.md";
+const SOURCE_URL: &str = "https://github.com/deanblackborough/copper-call";
 const SUPPORT_URL: &str = "https://github.com/deanblackborough/copper-call/issues";
+
+// As in `LICENSE`, which the licences page starts with.
+const COPYRIGHT: &str = "© 2026 Dean Blackborough";
 
 // `env!` reads a value while the program is compiled. Cargo sets this one from
 // `version` in `Cargo.toml`, so the two can't disagree.
@@ -47,10 +51,15 @@ pub struct About {
 }
 
 impl About {
+    /// Opens the window, on its first page.
+    pub fn open(&mut self) {
+        self.page = Page::Summary;
+    }
+
     /// Draws the button that opens the window.
     pub fn button(&mut self, ui: &mut egui::Ui) {
         if ui.button("About").clicked() {
-            self.page = Page::Summary;
+            self.open();
         }
     }
 
@@ -85,9 +94,12 @@ fn draw_summary(ui: &mut egui::Ui, page: &mut Page) {
     ui.set_width(WIDTH);
     ui.heading("Copper Call");
     ui.label(format!("Version {VERSION}"));
+    ui.label(COPYRIGHT);
+    ui.label("Open source under the MIT licence");
 
     ui.add_space(gap);
     // egui opens these in your browser.
+    ui.hyperlink_to("Source code", SOURCE_URL);
     ui.hyperlink_to("Support", SUPPORT_URL);
     ui.hyperlink_to("Privacy policy", PRIVACY_URL);
 

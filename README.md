@@ -65,7 +65,7 @@ app's About window:
 cargo install cargo-about --version 0.9.3 --locked --features cli
 ```
 
-After changing dependencies, write that list again, or the build script stops:
+After changing dependencies or `LICENSE`, write that list again, or the build script stops:
 
 ```bash
 licences/generate.sh

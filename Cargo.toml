@@ -35,3 +35,6 @@ url = "2.5.9"
 # already depends on it, so it is nothing new to download.
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+muda = { version = "0.22.3", default-features = false }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSWindow"] }

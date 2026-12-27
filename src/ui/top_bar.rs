@@ -22,6 +22,10 @@ const METHODS: &[Method] = &[
     Method::OPTIONS,
 ];
 
+// ⌘Return on a Mac, and Ctrl+Return elsewhere: egui calls both keys `COMMAND`.
+const SEND_SHORTCUT: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
+
 /// What has just been asked for in the top row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -46,8 +50,9 @@ pub struct Buttons {
 }
 
 /// Draws the method and scheme selectors, address field and buttons in one row.
-/// A call is asked for by clicking Call or pressing Enter in the address field.
-/// Typing there offers matching URLs from the history.
+/// A call is asked for by clicking Call, pressing Enter in the address field, or
+/// pressing ⌘Return anywhere. Typing in the field offers matching URLs from the
+/// history.
 pub fn show(
     ui: &mut egui::Ui,
     method: &mut Method,
@@ -57,14 +62,36 @@ pub fn show(
     history: &History,
     suggestions: &mut Suggestions,
 ) -> Option<Action> {
+    // Asked before anything is drawn, so that no widget acts on the key as well.
+    let shortcut_pressed: bool = take_send_shortcut(ui);
+
     // `|ui| { ... }` is a closure. egui runs it to fill the row, and unlike a
     // plain function it can use `method` and `address` from the code around it.
     ui.horizontal(|ui| {
         draw_method_selector(ui, method);
         draw_scheme_selector(ui, scheme);
-        draw_address_and_buttons(ui, scheme, address, buttons, history, suggestions)
+        draw_address_and_buttons(
+            ui,
+            scheme,
+            address,
+            buttons,
+            history,
+            suggestions,
+            shortcut_pressed,
+        )
     })
     .inner
+}
+
+/// Whether ⌘Return has just been pressed, wherever the keyboard is. The key press
+/// is used up, so nothing drawn later sees it.
+fn take_send_shortcut(ui: &egui::Ui) -> bool {
+    // A "modal" window, such as About, has the app to itself until it is closed.
+    if ui.memory(|memory| memory.top_modal_layer().is_some()) {
+        return false;
+    }
+
+    ui.input_mut(|input| input.consume_shortcut(&SEND_SHORTCUT))
 }
 
 fn draw_method_selector(ui: &mut egui::Ui, selected: &mut Method) {
@@ -112,6 +139,7 @@ fn draw_address_and_buttons(
     buttons: &Buttons,
     history: &History,
     suggestions: &mut Suggestions,
+    shortcut_pressed: bool,
 ) -> Option<Action> {
     // Right to left, so the buttons take their space first and the address field
     // gets everything that is left.
@@ -177,17 +205,20 @@ fn draw_address_and_buttons(
             fill_field(ui, &field, url, address, scheme);
         }
 
-        // The list goes once one is chosen, once Enter has sent what is there,
-        // or once the keyboard is somewhere else.
-        if was_chosen || enter_pressed || (suggestions.is_open() && !field.has_focus()) {
+        // Either key asks for what is typed to be sent.
+        let key_pressed: bool = enter_pressed || shortcut_pressed;
+
+        // The list goes once one is chosen, once a key has asked to send what is
+        // there, or once the keyboard is somewhere else.
+        if was_chosen || key_pressed || (suggestions.is_open() && !field.has_focus()) {
             suggestions.close();
             // It may have been drawn already, so draw again without it.
             ui.ctx().request_repaint();
         }
 
-        // Enter must not get round the disabled button while a call is waiting.
+        // A key must not get round the disabled button while a call is waiting.
         // No `;`, so the `if` is the closure's value.
-        if call_clicked || (enter_pressed && buttons.can_call) {
+        if call_clicked || (key_pressed && buttons.can_call) {
             Some(Action::Call)
         } else if curl_clicked {
             Some(Action::CopyCurl)
