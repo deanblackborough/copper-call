@@ -1,10 +1,12 @@
-// Adds line breaks and indents to JSON, HTML and XML, for the Tidy view. Nothing
-// in here draws anything.
+// Adds line breaks and indents to JSON, HTML and XML, for the Tidy view and the
+// request's body. Nothing in here draws anything.
 
 use std::iter::Peekable;
 use std::str::Chars;
 
 use serde_json::value::RawValue;
+
+use crate::text_lines::TextLines;
 
 const INDENT: &str = "  ";
 
@@ -23,6 +25,34 @@ const SIBLINGS: &[&str] = &["dd", "dt", "li", "option", "p", "td", "th", "tr"];
 // Elements whose contents are not markup, or whose spacing matters.
 const VERBATIM: &[&str] = &["script", "style", "pre", "textarea"];
 
+/// What becomes of the `\` escapes in JSON's strings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Escapes {
+    // Written as the characters they stand for, where possible, to be read.
+    Plain,
+    // Left alone, for text that is to be sent.
+    AsWritten,
+}
+
+/// A tidied copy of a document, marked with the sort of document it was.
+pub enum Tidied {
+    Json(TextLines),
+    // HTML or XML.
+    Markup(TextLines),
+}
+
+impl Tidied {
+    /// The bytes held by the text, and by any note of where its lines start.
+    pub fn held_bytes(&self) -> (usize, usize) {
+        match self {
+            // Either case holds the same sort of thing, so one arm takes both.
+            Tidied::Json(lines) | Tidied::Markup(lines) => {
+                (lines.text_bytes(), lines.position_bytes())
+            }
+        }
+    }
+}
+
 /// One part of an HTML or XML document.
 // `'a` is a "lifetime". Each piece is a view into the document, not a copy, and
 // this promises the compiler that a piece won't outlive the text it looks at.
@@ -38,17 +68,35 @@ enum Piece<'a> {
 }
 
 /// A readable copy of `text`, or `None` if it isn't something we can tidy.
-pub fn tidy(text: &str) -> Option<String> {
+pub fn tidy(text: &str) -> Option<Tidied> {
     // Some files start with an invisible "byte order mark".
     let text: &str = text.trim_start_matches('\u{feff}').trim();
 
     // The first character says what kind of document this is. `?` gives up with
     // `None` if there is no first character.
     match text.chars().next()? {
-        '{' | '[' => tidy_json(text),
-        '<' => Some(tidy_markup(text)),
+        // `map` changes what is inside a `Some` and leaves `None` alone. It takes
+        // a function, and a case's name is one too: it wraps a value in the case.
+        '{' | '[' => tidy_json(text, Escapes::Plain)
+            .map(TextLines::new)
+            .map(Tidied::Json),
+        '<' => Some(Tidied::Markup(TextLines::new(tidy_markup(text)))),
         _ => None,
     }
+}
+
+/// The request's body, indented. Nothing but the spacing changes, so what was
+/// typed is what gets sent. `None` unless it is a JSON object or list.
+pub fn indent_json(text: &str) -> Option<String> {
+    let text: &str = text.trim_start_matches('\u{feff}').trim();
+    // An array of characters matches any one of them.
+    if !text.starts_with(['{', '[']) {
+        return None;
+    }
+    let mut indented: String = tidy_json(text, Escapes::AsWritten)?;
+    // The request box keeps this, so hand back the room set aside for growing.
+    indented.shrink_to_fit();
+    Some(indented)
 }
 
 /// JSON laid out over lines, or `None` if the text turns out not to be JSON.
@@ -56,7 +104,7 @@ pub fn tidy(text: &str) -> Option<String> {
 /// The text is copied across piece by piece, rather than read into a value and
 /// written out again. A value can only hold one of two keys with the same name,
 /// so the other would vanish.
-fn tidy_json(text: &str) -> Option<String> {
+fn tidy_json(text: &str, escapes: Escapes) -> Option<String> {
     // A `RawValue` checks that the text is JSON without building anything from
     // it. Everything below relies on that.
     serde_json::from_str::<&RawValue>(text).ok()?;
@@ -71,7 +119,10 @@ fn tidy_json(text: &str) -> Option<String> {
         match character {
             '"' => {
                 let string: String = read_string(&mut characters);
-                output.push_str(&plain_escapes(string));
+                match escapes {
+                    Escapes::Plain => output.push_str(&plain_escapes(string)),
+                    Escapes::AsWritten => output.push_str(&string),
+                }
             }
             '{' | '[' => {
                 output.push(character);

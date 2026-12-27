@@ -17,12 +17,15 @@ and am fleshing out the features I want.
 
 - GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS requests, over `http` or `https`
 - Params that stay in step with the URL
-- Request bodies as raw text or JSON, with a JSON check and formatter
+- Request bodies as raw text or JSON, with a JSON check and formatter. JSON is in colour, and laid out when you paste in
+  a whole document
 - Custom headers and a Bearer token
-- Responses as they arrived, or tidied up (JSON, HTML and XML)
+- Responses as JSON in colour, tidied up (JSON, HTML and XML), or raw with long lines wrapped
+- Large responses, up to 10 MB, stay quick to scroll, as only what's on screen is drawn
 - Response and sent headers, timings, sizes and redirects
+- The app's own memory use and drawing times, on the Details tab
 - A history of what you have sent, which also suggests URLs as you type
-- Copy any request as a `curl` command
+- Copy any request as a `curl` command, or the response body as you're viewing it
 
 ## What is next?
 

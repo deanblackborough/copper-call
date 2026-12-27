@@ -5,13 +5,16 @@ mod header_editor;
 mod pair_row;
 mod params_editor;
 
+use std::sync::Arc;
+
 use eframe::egui;
 use serde_json::value::RawValue;
 
 use crate::request::header_rows::HeaderRow;
 use crate::sending::client::BodyFormat;
 use crate::tidy;
-use crate::ui::{tabs, text_area, theme};
+use crate::ui::text_area::{self, Look};
+use crate::ui::{tabs, theme};
 
 /// The tabs above the request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,6 +40,7 @@ pub struct Form {
 }
 
 /// What the JSON check found in the body.
+#[derive(Clone)]
 enum Check {
     Empty,
     Valid,
@@ -44,8 +48,18 @@ enum Check {
     Invalid(String),
 }
 
+/// The check last made, and the body it was made of.
+struct Checked {
+    body: String,
+    check: Check,
+}
+
 pub fn show(ui: &mut egui::Ui, selected_tab: &mut Tab, form: &mut Form, address: &mut String) {
     draw_tab_row(ui, selected_tab);
+
+    if *selected_tab != Tab::Body || form.format != BodyFormat::Json {
+        text_area::forget_colouring(ui.ctx());
+    }
 
     match selected_tab {
         Tab::Body => draw_body(ui, &mut form.format, &mut form.body),
@@ -75,16 +89,61 @@ fn draw_body(ui: &mut egui::Ui, selected_format: &mut BodyFormat, body: &mut Str
         draw_body_bar(ui, selected_format, body);
 
         let top_down: egui::Layout = egui::Layout::top_down(egui::Align::Min);
-        ui.with_layout(top_down, |ui| {
-            text_area::show(ui, "request", "Request body", body);
-        });
+        ui.with_layout(top_down, |ui| draw_body_text(ui, *selected_format, body));
     });
+}
+
+/// The body itself. As JSON it is coloured the same as the response.
+fn draw_body_text(ui: &mut egui::Ui, format: BodyFormat, body: &mut String) {
+    let look: Look = match format {
+        BodyFormat::Raw => Look::Plain,
+        BodyFormat::Json => Look::Json,
+    };
+    let response: egui::Response = text_area::show(ui, "request", "Request body", body, look);
+
+    // JSON pasted into an empty box, or over everything in it, is laid out at
+    // once. A paste into the middle is left alone, so the cursor isn't moved.
+    let pasted: bool =
+        format == BodyFormat::Json && response.changed() && was_pasted_whole(ui, body);
+    if pasted && lay_out(body) {
+        text_area::cursor_to_end(ui, response.id, body);
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Whether the body is now just what has this moment been pasted.
+fn was_pasted_whole(ui: &egui::Ui, body: &str) -> bool {
+    // `any` is `true` if the closure is, for at least one of them.
+    ui.input(|input| {
+        input.events.iter().any(
+            |event| matches!(event, egui::Event::Paste(pasted) if pasted.trim() == body.trim()),
+        )
+    })
+}
+
+/// Lays JSON out with line breaks and indents, as the response's JSON view does.
+/// Gives `false`, changing nothing, if the body isn't JSON with anything to
+/// indent, such as a lone number or a document still being typed.
+fn lay_out(body: &mut String) -> bool {
+    // `let ... else` takes the value out of the `Some`, or leaves the function.
+    let Some(indented): Option<String> = tidy::indent_json(body) else {
+        return false;
+    };
+    // `body` is a `&mut String`: `*` replaces the text it points at.
+    *body = indented;
+    true
 }
 
 fn draw_body_bar(ui: &mut egui::Ui, selected_format: &mut BodyFormat, body: &mut String) {
     ui.horizontal(|ui| {
         ui.radio_value(selected_format, BodyFormat::Raw, "Raw");
-        ui.radio_value(selected_format, BodyFormat::Json, "JSON");
+        // `changed` is true only when the click picks it, not on every redraw.
+        if ui
+            .radio_value(selected_format, BodyFormat::Json, "JSON")
+            .changed()
+        {
+            lay_out(body);
+        }
 
         if *selected_format == BodyFormat::Json {
             draw_json_tools(ui, body);
@@ -94,7 +153,7 @@ fn draw_body_bar(ui: &mut egui::Ui, selected_format: &mut BodyFormat, body: &mut
 
 /// The check on the body, and the button that lays it out.
 fn draw_json_tools(ui: &mut egui::Ui, body: &mut String) {
-    let check: Check = check_json(body);
+    let check: Check = latest_check(ui, body);
 
     // Right to left, so the button sits at the far edge and takes its space
     // before the message.
@@ -107,17 +166,13 @@ fn draw_json_tools(ui: &mut egui::Ui, body: &mut String) {
     });
 }
 
-/// Lays the body out with line breaks and indents. It changes the text itself,
-/// so it only happens when asked for.
+/// For laying out JSON that has been typed, or edited, by hand.
 fn draw_format_button(ui: &mut egui::Ui, body: &mut String, can_format: bool) {
     let button: egui::Button<'_> = egui::Button::new("Format");
     let clicked: bool = ui.add_enabled(can_format, button).clicked();
 
-    // `&& let` goes on only if there is a value. `tidy` gives `None` for JSON
-    // with nothing to indent, such as a lone number.
-    if clicked && let Some(tidied) = tidy::tidy(body) {
-        // `body` is a `&mut String`: `*` replaces the text it points at.
-        *body = tidied;
+    if clicked {
+        lay_out(body);
     }
 }
 
@@ -131,6 +186,28 @@ fn draw_check(ui: &mut egui::Ui, check: Check) {
 
     // `truncate` cuts a long message short with "…". Hovering shows it all.
     ui.add(egui::Label::new(message).truncate());
+}
+
+/// The check on the body, made again only when the body has changed.
+fn latest_check(ui: &egui::Ui, body: &str) -> Check {
+    let id: egui::Id = egui::Id::unique("checked_body");
+    let kept: Option<Arc<Checked>> = ui.data(|data| data.get_temp(id));
+
+    // Comparing two strings is far quicker than reading one through as JSON.
+    if let Some(kept) = kept
+        && kept.body == body
+    {
+        return kept.check.clone();
+    }
+
+    let check: Check = check_json(body);
+    let checked: Checked = Checked {
+        body: body.to_string(),
+        check: check.clone(),
+    };
+    ui.data_mut(|data| data.insert_temp(id, Arc::new(checked)));
+
+    check
 }
 
 fn check_json(text: &str) -> Check {

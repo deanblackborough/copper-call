@@ -1,5 +1,5 @@
-// Turns a reply into the text of the Headers and Details tabs. Nothing in here
-// draws anything.
+// Turns a reply into the text of the Headers and Details tabs, and writes sizes
+// out. Nothing in here draws anything.
 
 use std::borrow::Cow;
 use std::str::Split;
@@ -8,6 +8,8 @@ use std::time::Duration;
 use http::{HeaderMap, HeaderName, header};
 
 use crate::sending::client::{Content, Reply};
+
+const KB: usize = 1024;
 
 pub fn headers(reply: &Reply) -> String {
     let mut text: String = String::from("Reply headers\n");
@@ -138,16 +140,26 @@ fn time_text(time: Duration) -> String {
     }
 }
 
-/// A size to read at a glance, with the exact count. 1 KB is 1024 bytes here.
+/// A size to read at a glance, with the exact count.
 fn size_text(bytes: usize) -> String {
-    const KB: usize = 1024;
+    let short: String = short_size(bytes);
+    // Under 1 KB, the short form is the exact count already.
+    if bytes < KB {
+        short
+    } else {
+        format!("{short} ({bytes} bytes)")
+    }
+}
+
+/// A size to read at a glance. 1 KB is 1024 bytes here.
+pub fn short_size(bytes: usize) -> String {
     const MB: usize = 1024 * KB;
 
     // `as` converts a number type, here so the division keeps its fraction.
     if bytes >= MB {
-        format!("{:.1} MB ({bytes} bytes)", bytes as f64 / MB as f64)
+        format!("{:.1} MB", bytes as f64 / MB as f64)
     } else if bytes >= KB {
-        format!("{:.1} KB ({bytes} bytes)", bytes as f64 / KB as f64)
+        format!("{:.1} KB", bytes as f64 / KB as f64)
     } else {
         format!("{bytes} bytes")
     }

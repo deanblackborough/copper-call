@@ -1,6 +1,6 @@
 [package]
 name = "copper-call"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [dependencies]
@@ -26,3 +26,8 @@ ureq = { version = "3.6.0", default-features = false, features = ["rustls", "pla
 # Reads a redirect's `Location` against the address it came from. `eframe` already
 # depends on it, so it is nothing new to download.
 url = "2.5.9"
+
+# Only when building for macOS: asks it how much memory the app is using. `eframe`
+# already depends on it, so it is nothing new to download.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

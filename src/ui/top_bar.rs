@@ -9,7 +9,7 @@ use http::Method;
 use self::url_suggestions::Suggestions;
 use crate::history::History;
 use crate::request::url_parts::{self, Scheme};
-use crate::ui::theme;
+use crate::ui::{text_area, theme};
 
 // `&[Method]` is a "slice": a view of a list, with no length written in the type.
 const METHODS: &[Method] = &[
@@ -249,13 +249,7 @@ fn fill_field(
     // A click on the list takes the keyboard from the field, so give it back.
     field.request_focus();
 
-    // The cursor is still where it was in the old text, so move it to the end.
-    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field.id) {
-        let end: egui::text::CCursor = egui::text::CCursor::new(address.chars().count());
-        let cursor: egui::text::CCursorRange = egui::text::CCursorRange::one(end);
-        state.cursor.set_char_range(Some(cursor));
-        state.store(ui.ctx(), field.id);
-    }
+    text_area::cursor_to_end(ui, field.id, address);
 }
 
 // Removing a typed or pasted scheme shortens the text from the front, so the

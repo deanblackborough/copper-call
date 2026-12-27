@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use eframe::egui;
 
 use crate::ui::theme;
@@ -5,6 +7,9 @@ use crate::ui::theme;
 // The space around and between things. egui measures in "points", which become
 // two pixels each on a Retina screen.
 pub const SPACE: i8 = 12;
+
+// How long a button says "Copied".
+pub const COPIED_FOR: Duration = Duration::from_secs(2);
 
 // Added to each of egui's text sizes, which makes its usual 13 points 15.
 const BIGGER_TEXT: f32 = 2.0;
@@ -36,6 +41,17 @@ pub fn apply(context: &egui::Context) {
         // How tall a dropdown's list can grow before it scrolls.
         style.spacing.combo_height = 400.0;
     });
+}
+
+/// The box around something to read that isn't a text field, made to look like
+/// one. The border is 1 point wide, so what is inside starts 12 in and 6 down,
+/// as it does in a text field.
+pub fn text_box_frame(visuals: &egui::Visuals) -> egui::Frame {
+    egui::Frame::new()
+        .fill(visuals.extreme_bg_color)
+        .stroke(visuals.widgets.inactive.bg_stroke)
+        .corner_radius(visuals.widgets.inactive.corner_radius)
+        .inner_margin(egui::Margin::symmetric(11, 5))
 }
 
 /// The background and margin for a panel. A panel's margin is not part of the

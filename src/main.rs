@@ -3,13 +3,19 @@
 // in a folder with its name, as `request.rs` and `request/` are.
 mod app;
 mod history;
+mod performance;
 mod request;
 mod sending;
+mod text_lines;
 mod tidy;
 mod ui;
 
 use app::CopperCallApp;
 use eframe::egui;
+
+// Every piece of memory the program asks for goes through this one.
+#[global_allocator]
+static ALLOCATOR: performance::memory::Counting = performance::memory::Counting;
 
 fn main() -> eframe::Result<()> {
     let app_name: &str = "Copper Call";

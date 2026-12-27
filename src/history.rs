@@ -96,6 +96,14 @@ impl History {
         }
     }
 
+    /// The bytes held by the list and the URLs in it.
+    pub fn held_bytes(&self) -> usize {
+        let list: usize = self.entries.capacity() * std::mem::size_of::<Entry>();
+        // `map` turns each entry into its URL's size, and `sum` adds them up.
+        let urls: usize = self.entries.iter().map(|entry| entry.url.capacity()).sum();
+        list + urls
+    }
+
     /// The entries, least recently sent first.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
