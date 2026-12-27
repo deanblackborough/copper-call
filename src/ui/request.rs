@@ -10,7 +10,7 @@ use serde_json::value::RawValue;
 
 use crate::request::header_rows::HeaderRow;
 use crate::sending::client::BodyFormat;
-use crate::tidy::{self, Tidied};
+use crate::tidy;
 use crate::ui::text_area::{self, Look};
 use crate::ui::{tabs, theme};
 
@@ -108,17 +108,16 @@ fn was_pasted_whole(ui: &egui::Ui, body: &str) -> bool {
     })
 }
 
-/// Lays JSON out as the response's JSON view does, with line breaks and indents.
+/// Lays JSON out with line breaks and indents, as the response's JSON view does.
 /// Gives `false`, changing nothing, if the body isn't JSON with anything to
 /// indent, such as a lone number or a document still being typed.
 fn lay_out(body: &mut String) -> bool {
-    // `let ... else` with one pattern inside another: it must be `Some`, and what
-    // is in it must be the `Json` sort.
-    let Some(Tidied::Json(lines)) = tidy::tidy(body) else {
+    // `let ... else` takes the value out of the `Some`, or leaves the function.
+    let Some(indented): Option<String> = tidy::indent_json(body) else {
         return false;
     };
     // `body` is a `&mut String`: `*` replaces the text it points at.
-    *body = lines.into_text();
+    *body = indented;
     true
 }
 

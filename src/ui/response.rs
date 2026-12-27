@@ -9,6 +9,7 @@ use http::{HeaderMap, header};
 
 use crate::json_lines::JsonLines;
 use crate::performance::Performance;
+use crate::performance::timings::Part;
 use crate::sending::client::{CallState, Content, Reply};
 use crate::tidy::Tidied;
 use crate::ui::response::copy_button::CopyButton;
@@ -76,6 +77,8 @@ impl Format {
     }
 }
 
+/// Draws the response side, and gives back which timing that belongs to. `None`
+/// means the body's tab had no reply body to draw.
 pub fn show(
     ui: &mut egui::Ui,
     selected_tab: &mut Tab,
@@ -84,21 +87,24 @@ pub fn show(
     reply_number: u64,
     copy_button: &mut CopyButton,
     performance: &Performance<'_>,
-) {
+) -> Option<Part> {
+    // Before the body is chosen, so that a click on a format shows it in this
+    // same redraw, and the app's timing is filed under what was drawn.
+    draw_tab_row(ui, selected_tab, selected_format);
+
     // `match` will not compile until every case is handled. The names in
     // brackets take out the data that case carries, and `_` ignores it.
-    // Each case gives back a pair, which fills the two names on the left.
-    let (status, body): (String, Shown<'_>) = match call_state {
-        CallState::NotSent => (String::new(), Shown::Text("")),
-        CallState::Waiting(_) => (String::from("Waiting for a reply…"), Shown::Text("")),
-        CallState::Replied(reply) => (
-            reply.status.to_string(),
-            shown_body(&reply.content, *selected_format),
-        ),
-        CallState::Failed(message) => (String::from("Request failed"), Shown::Text(message)),
+    // Each case gives back three things, which fill the three names on the left.
+    let (status, body, body_part): (String, Shown<'_>, Option<Part>) = match call_state {
+        CallState::NotSent => (String::new(), Shown::Text(""), None),
+        CallState::Waiting(_) => (String::from("Waiting for a reply…"), Shown::Text(""), None),
+        CallState::Replied(reply) => {
+            let (body, part): (Shown<'_>, Option<Part>) =
+                shown_body(&reply.content, *selected_format);
+            (reply.status.to_string(), body, part)
+        }
+        CallState::Failed(message) => (String::from("Request failed"), Shown::Text(message), None),
     };
-
-    draw_tab_row(ui, selected_tab, selected_format);
 
     // Only the body's tab has it, as only there is a view chosen.
     let to_copy: Option<&str> = match selected_tab {
@@ -120,6 +126,13 @@ pub fn show(
             Tab::Details => draw_details(ui, call_state, performance),
         });
     });
+
+    // Asked after drawing, as a click on a tab changes what was drawn.
+    match selected_tab {
+        Tab::Body => body_part,
+        Tab::Headers => Some(Part::ResponseHeaders),
+        Tab::Details => Some(Part::ResponseDetails),
+    }
 }
 
 fn draw_tab_row(ui: &mut egui::Ui, selected_tab: &mut Tab, selected_format: &mut Format) {
@@ -228,17 +241,30 @@ fn draw_text(ui: &mut egui::Ui, text: &str) {
     text_area::show(ui, "response", "", &mut read_only_text, Look::Plain);
 }
 
-fn shown_body(content: &Content, format: Format) -> Shown<'_> {
+/// What goes in the body area, and the timing that drawing it belongs to, which
+/// goes by what is drawn rather than by which view is chosen.
+fn shown_body(content: &Content, format: Format) -> (Shown<'_>, Option<Part>) {
     match content {
         // `..` ignores the other fields. Matching on a pair looks at both at
         // once, and the first arm that fits is the one taken.
         Content::Read { text, tidied, .. } => match (format, tidied) {
-            (Format::Json, Some(Tidied::Json(lines))) => Shown::Json(lines),
-            (Format::Tidy | Format::Json, Some(tidied)) => Shown::Text(tidied.text()),
-            // Raw, or nothing tidied: the text as it arrived.
-            (Format::Raw, _) | (_, None) => Shown::Text(text),
+            (Format::Json, Some(Tidied::Json(lines))) => {
+                (Shown::Json(lines), Some(Part::ResponseJson))
+            }
+            (Format::Tidy | Format::Json, Some(tidied)) => {
+                (Shown::Text(tidied.text()), Some(Part::ResponseTidy))
+            }
+            // Raw, or nothing tidied: the text as it arrived. With none, there
+            // is nothing to time.
+            (Format::Raw, _) | (_, None) => {
+                let part: Option<Part> = (!text.is_empty()).then_some(Part::ResponseRaw);
+                (Shown::Text(text), part)
+            }
         },
-        Content::TooLarge => Shown::Text("The reply is larger than 10 MB, so it isn't shown."),
+        Content::TooLarge => (
+            Shown::Text("The reply is larger than 10 MB, so it isn't shown."),
+            None,
+        ),
     }
 }
 

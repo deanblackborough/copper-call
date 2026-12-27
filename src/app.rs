@@ -99,17 +99,6 @@ impl CopperCallApp {
         holdings
     }
 
-    /// Which timing the response, as just drawn, belongs to.
-    fn response_part(&self) -> Part {
-        match (self.response_tab, self.response_format) {
-            (response::Tab::Body, response::Format::Raw) => Part::ResponseRaw,
-            (response::Tab::Body, response::Format::Tidy) => Part::ResponseTidy,
-            (response::Tab::Body, response::Format::Json) => Part::ResponseJson,
-            (response::Tab::Headers, _) => Part::ResponseHeaders,
-            (response::Tab::Details, _) => Part::ResponseDetails,
-        }
-    }
-
     /// How the Copy curl button should look just now.
     fn curl_button(&self, context: &egui::Context) -> top_bar::CurlButton {
         // `checked_sub` gives `None` once more time than that has passed.
@@ -211,8 +200,8 @@ impl eframe::App for CopperCallApp {
             self.reply_number += 1;
             // This one hasn't been copied, so the button must not say it has.
             self.copy_button = CopyButton::default();
-            // So that "slowest" tells of this reply, not of one before it.
-            self.timings.forget_slowest();
+            // So that no time left over from the reply before is shown with this.
+            self.timings.clear();
         }
 
         // Once the call has ended, the history notes how. On later frames there
@@ -306,7 +295,7 @@ impl eframe::App for CopperCallApp {
                     holdings: self.holdings(),
                     timings: &self.timings,
                 };
-                response::show(
+                let drawn: Option<Part> = response::show(
                     right,
                     &mut self.response_tab,
                     &mut self.response_format,
@@ -315,9 +304,10 @@ impl eframe::App for CopperCallApp {
                     &mut self.copy_button,
                     &performance,
                 );
-                // Asked after drawing, as a click on a tab changes what was drawn.
-                let part: Part = self.response_part();
-                self.timings.note(part, started.elapsed());
+                // With no reply body drawn, there is no view to time.
+                if let Some(part) = drawn {
+                    self.timings.note(part, started.elapsed());
+                }
             });
         });
     }

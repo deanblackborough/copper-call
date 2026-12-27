@@ -32,9 +32,9 @@ pub fn show(
 
     // A "layouter" is a function egui calls to turn the text into what it draws.
     // It is put in a variable so that the text box can borrow it.
-    let mut layouter = lay_out_json;
+    let mut layouter: fn(&egui::Ui, &dyn egui::TextBuffer, f32) -> Arc<egui::Galley> = lay_out_json;
 
-    let output = scroll_area.show(ui, |ui| {
+    let output: egui::scroll_area::ScrollAreaOutput<egui::Response> = scroll_area.show(ui, |ui| {
         let mut text_edit: egui::TextEdit<'_> = egui::TextEdit::multiline(text)
             .hint_text(hint)
             .desired_width(f32::INFINITY)
@@ -78,7 +78,8 @@ fn lay_out_json(ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32) -> 
 
     // With no text at all there would be nothing to say how tall the cursor is.
     if text.as_str().is_empty() {
-        let format = egui::TextFormat::simple(font.clone(), theme::JSON_PUNCTUATION);
+        let format: egui::TextFormat =
+            egui::TextFormat::simple(font.clone(), theme::JSON_PUNCTUATION);
         job.append("", 0.0, format);
     }
 

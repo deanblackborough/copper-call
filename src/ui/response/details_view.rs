@@ -53,7 +53,7 @@ fn draw_timings(ui: &mut egui::Ui, timings: &Timings) {
         }
     });
 
-    ui.weak("Slowest is since the last reply arrived.");
+    ui.weak("Times are since the last reply. A dash: not shown since then.");
 }
 
 fn draw_memory(ui: &mut egui::Ui, holdings: Holdings) {

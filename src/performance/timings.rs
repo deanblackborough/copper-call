@@ -73,11 +73,9 @@ impl Timings {
         self.parts[part as usize]
     }
 
-    /// Starts the slowest times afresh, from the latest ones.
-    pub fn forget_slowest(&mut self) {
-        // `flatten` skips the parts that are `None`.
-        for timing in self.parts.iter_mut().flatten() {
-            timing.slowest = timing.last;
-        }
+    /// Forgets every time, so that each part starts afresh.
+    pub fn clear(&mut self) {
+        // An array's default is its items' default, which here is all `None`.
+        self.parts = Default::default();
     }
 }

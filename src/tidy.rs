@@ -1,5 +1,5 @@
-// Adds line breaks and indents to JSON, HTML and XML, for the Tidy view. Nothing
-// in here draws anything.
+// Adds line breaks and indents to JSON, HTML and XML, for the Tidy view and the
+// request's body. Nothing in here draws anything.
 
 use std::iter::Peekable;
 use std::str::Chars;
@@ -24,6 +24,15 @@ const SIBLINGS: &[&str] = &["dd", "dt", "li", "option", "p", "td", "th", "tr"];
 
 // Elements whose contents are not markup, or whose spacing matters.
 const VERBATIM: &[&str] = &["script", "style", "pre", "textarea"];
+
+/// What becomes of the `\` escapes in JSON's strings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Escapes {
+    // Written as the characters they stand for, where possible, to be read.
+    Plain,
+    // Left alone, for text that is to be sent.
+    AsWritten,
+}
 
 /// A tidied copy of a document, marked with the sort of document it was.
 pub enum Tidied {
@@ -74,10 +83,23 @@ pub fn tidy(text: &str) -> Option<Tidied> {
     match text.chars().next()? {
         // `map` changes what is inside a `Some` and leaves `None` alone. It takes
         // a function, and a case's name is one too: it wraps a value in the case.
-        '{' | '[' => tidy_json(text).map(JsonLines::new).map(Tidied::Json),
+        '{' | '[' => tidy_json(text, Escapes::Plain)
+            .map(JsonLines::new)
+            .map(Tidied::Json),
         '<' => Some(Tidied::Markup(tidy_markup(text))),
         _ => None,
     }
+}
+
+/// The request's body, indented. Nothing but the spacing changes, so what was
+/// typed is what gets sent. `None` unless it is a JSON object or list.
+pub fn indent_json(text: &str) -> Option<String> {
+    let text: &str = text.trim_start_matches('\u{feff}').trim();
+    // An array of characters matches any one of them.
+    if !text.starts_with(['{', '[']) {
+        return None;
+    }
+    tidy_json(text, Escapes::AsWritten)
 }
 
 /// JSON laid out over lines, or `None` if the text turns out not to be JSON.
@@ -85,7 +107,7 @@ pub fn tidy(text: &str) -> Option<Tidied> {
 /// The text is copied across piece by piece, rather than read into a value and
 /// written out again. A value can only hold one of two keys with the same name,
 /// so the other would vanish.
-fn tidy_json(text: &str) -> Option<String> {
+fn tidy_json(text: &str, escapes: Escapes) -> Option<String> {
     // A `RawValue` checks that the text is JSON without building anything from
     // it. Everything below relies on that.
     serde_json::from_str::<&RawValue>(text).ok()?;
@@ -100,7 +122,10 @@ fn tidy_json(text: &str) -> Option<String> {
         match character {
             '"' => {
                 let string: String = read_string(&mut characters);
-                output.push_str(&plain_escapes(string));
+                match escapes {
+                    Escapes::Plain => output.push_str(&plain_escapes(string)),
+                    Escapes::AsWritten => output.push_str(&string),
+                }
             }
             '{' | '[' => {
                 output.push(character);
