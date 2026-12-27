@@ -22,6 +22,14 @@ pub const INFO: Color32 = Color32::from_rgb(0x82, 0xA9, 0xDC);
 pub const WARNING: Color32 = Color32::from_rgb(0xD9, 0xA9, 0x62);
 pub const FAILURE: Color32 = Color32::from_rgb(0xE0, 0x72, 0x7E);
 
+// For the JSON view. The first three are the same shades as the badges.
+pub const JSON_KEY: Color32 = INFO;
+pub const JSON_STRING: Color32 = SUCCESS;
+pub const JSON_NUMBER: Color32 = WARNING;
+// `true`, `false` and `null`.
+pub const JSON_WORD: Color32 = Color32::from_rgb(0xD9, 0x8C, 0xC0);
+pub const JSON_PUNCTUATION: Color32 = WEAK_TEXT;
+
 /// egui's dark colours, with the Prune ones swapped in.
 pub fn visuals() -> Visuals {
     let mut visuals: Visuals = Visuals::dark();

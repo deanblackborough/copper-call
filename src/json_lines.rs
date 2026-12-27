@@ -2,6 +2,9 @@
 // can be had without reading through those before it. Nothing in here draws
 // anything.
 
+// Lives in `src/json_lines/`. `pub` lets the view reach it.
+pub mod tokens;
+
 pub struct JsonLines {
     text: String,
     // Where each line starts, counted in bytes from the start of `text`.

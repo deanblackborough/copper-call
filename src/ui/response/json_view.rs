@@ -4,8 +4,11 @@
 use std::ops::Range;
 
 use eframe::egui;
+use eframe::egui::text::LayoutJob;
 
 use crate::json_lines::JsonLines;
+use crate::json_lines::tokens::{self, Kind};
+use crate::ui::theme;
 
 pub fn show(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
     // The same box as the Raw and Tidy views. The border is 1 point wide, so the
@@ -47,11 +50,32 @@ fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
 }
 
 fn draw_line(ui: &mut egui::Ui, line: &str) {
-    let text: egui::RichText = egui::RichText::new(line).monospace();
+    let font: egui::FontId = egui::TextStyle::Monospace.resolve(ui.style());
+    // A `LayoutJob` is one run of text in several styles, much as a line of HTML
+    // might hold several `<span>`s.
+    let mut job: LayoutJob = LayoutJob::default();
+
+    for token in tokens::split(line) {
+        let format: egui::TextFormat = egui::TextFormat::simple(font.clone(), colour(token.kind));
+        // The number is extra space to leave before the text.
+        job.append(token.text, 0.0, format);
+    }
+
     // A line too long for the box is cut short with "…". Wrapping it would make
     // its row taller than the rest.
-    let label: egui::Label = egui::Label::new(text)
+    let label: egui::Label = egui::Label::new(job)
         .truncate()
         .show_tooltip_when_elided(false);
     ui.add(label);
+}
+
+fn colour(kind: Kind) -> egui::Color32 {
+    // Add a `Kind` and this stops compiling until it has a colour.
+    match kind {
+        Kind::Key => theme::JSON_KEY,
+        Kind::Text => theme::JSON_STRING,
+        Kind::Number => theme::JSON_NUMBER,
+        Kind::Word => theme::JSON_WORD,
+        Kind::Punctuation => theme::JSON_PUNCTUATION,
+    }
 }
