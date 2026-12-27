@@ -43,3 +43,16 @@ With [Rust installed](https://www.rust-lang.org/tools/install) (only tried on ma
 ```bash
 cargo run --release
 ```
+
+## Building for the Mac App Store
+
+`winit`, the crate under `eframe` that talks to the system's windows, uses some of Apple's private APIs, which the App
+Store doesn't allow. This script builds against a temporary copy of `winit` with them
+[patched out](app_store/winit-0.30.13.patch), then checks the result:
+
+```bash
+app_store/build.sh
+```
+
+The program lands in `target/app_store/build/release/`, not yet packaged as an app. The patch is for `winit` 0.30.13, so
+the script stops if `Cargo.lock` has another version. `cargo run` and `cargo build` use the normal `winit`.

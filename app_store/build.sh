@@ -1,0 +1,68 @@
+#!/bin/bash
+# Builds Copper Call as it has to be for the Mac App Store. An everyday
+# `cargo build` is not affected.
+#
+# `winit`, the crate under `eframe` that talks to the system's windows, calls some
+# of Apple's private functions, which the App Store doesn't allow. This builds
+# against a temporary copy of `winit` with those calls patched out.
+
+# Stop at the first command that fails, or at a variable that was never set.
+set -euo pipefail
+
+# The version the patch was made for.
+winit_version="0.30.13"
+
+# The project's folder is the one above this script's.
+project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+patch_file="$project/app_store/winit-$winit_version.patch"
+# Everything made here goes under `target`, which git ignores.
+work="$project/target/app_store"
+winit_copy="$work/winit"
+binary="$work/build/release/copper-call"
+
+fail() {
+    echo "error: $1" >&2
+    exit 1
+}
+
+cd "$project"
+
+locked_version="$(awk '$0 == "name = \"winit\"" { getline; gsub(/version = |"/, ""); print }' Cargo.lock)"
+if [[ "$locked_version" != "$winit_version" ]]; then
+    fail "Cargo.lock has winit $locked_version, but the patch is for $winit_version"
+fi
+
+# Makes sure Cargo has downloaded `winit`, then takes a fresh copy of it.
+cargo fetch --locked
+sources=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"winit-$winit_version")
+rm -rf "$winit_copy"
+mkdir -p "$winit_copy"
+cp -R "${sources[0]}/." "$winit_copy"
+# `-F0` refuses to guess where a change belongs if the code around it differs.
+patch -d "$winit_copy" -p1 -F0 < "$patch_file"
+
+# Building with the copy rewrites Cargo.lock, so put it back however this ends.
+cp Cargo.lock "$work/Cargo.lock.before"
+trap 'cp "$work/Cargo.lock.before" "$project/Cargo.lock"' EXIT
+
+# `--config` swaps the copy in for this one build. It has its own target folder,
+# so an everyday build can't replace the result with an unpatched one.
+cargo build --release --target-dir "$work/build" \
+    --config "patch.crates-io.winit.path='$winit_copy'"
+
+# Cargo only warns if it ends up not using the copy, so look at what was built:
+# the functions it borrows from macOS, and the text that names the methods it calls.
+imported="$(nm -u "$binary")"
+texts="$(otool -v -s __TEXT __cstring "$binary" | awk 'NF == 2 { print $2 }')"
+if [[ -z "$imported" || -z "$texts" ]]; then
+    fail "couldn't read the app to check it"
+fi
+# `|| true` because `grep` counts finding nothing, the good result, as a failure.
+private_functions="$(grep -E '^_(CGS|SLS)[A-Z]' <<< "$imported" || true)"
+hidden_methods="$(grep -E '^_[a-z][A-Za-z0-9]*[A-Z]|^busyButClickableCursor$' <<< "$texts" || true)"
+if [[ -n "$private_functions$hidden_methods" ]]; then
+    printf '%s\n' "$private_functions" "$hidden_methods" >&2
+    fail "the app still names the private Apple calls above"
+fi
+
+echo "Built for the App Store: $binary"
