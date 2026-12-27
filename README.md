@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="app_store/icon.svg" alt="Copper Call icon" width="128">
+</p>
+
 # Copper Call
 
 ## What is it?
