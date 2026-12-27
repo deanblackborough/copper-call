@@ -7,10 +7,10 @@ mod reply_text;
 use eframe::egui;
 use http::{HeaderMap, header};
 
-use crate::json_lines::JsonLines;
 use crate::performance::Performance;
 use crate::performance::timings::Part;
 use crate::sending::client::{CallState, Content, Reply};
+use crate::text_lines::TextLines;
 use crate::tidy::Tidied;
 use crate::ui::response::copy_button::CopyButton;
 use crate::ui::tabs;
@@ -44,7 +44,7 @@ enum Shown<'a> {
     // Drawn whole, in a text box.
     Text(&'a str),
     // Drawn a line at a time, in colour or not.
-    Lines(&'a JsonLines, Look),
+    Lines(&'a TextLines, Look),
 }
 
 impl Format {
@@ -251,12 +251,9 @@ fn shown_body(content: &Content, format: Format) -> (Shown<'_>, Option<Part>) {
             (Format::Json, Some(Tidied::Json(lines))) => {
                 (Shown::Lines(lines, Look::Json), Some(Part::ResponseJson))
             }
-            (Format::Tidy, Some(Tidied::Json(lines))) => {
+            (Format::Tidy, Some(Tidied::Json(lines)))
+            | (Format::Tidy | Format::Json, Some(Tidied::Markup(lines))) => {
                 (Shown::Lines(lines, Look::Plain), Some(Part::ResponseTidy))
-            }
-            // HTML and XML are still drawn whole.
-            (Format::Tidy | Format::Json, Some(Tidied::Markup(markup))) => {
-                (Shown::Text(markup), Some(Part::ResponseTidy))
             }
             // Raw, or nothing tidied: the text as it arrived. With none, there
             // is nothing to time.

@@ -1,10 +1,13 @@
 // The colours of JSON. The response's JSON view and the request's body box both
 // use this, so the two look alike.
 
+// Lives in `src/ui/json_colour/`.
+mod tokens;
+
 use eframe::egui;
 use eframe::egui::text::LayoutJob;
 
-use crate::json_lines::tokens::{self, Kind};
+use crate::ui::json_colour::tokens::Kind;
 use crate::ui::theme;
 
 /// Adds `text`, a line of JSON, to `job` with each token in its own colour.

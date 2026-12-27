@@ -1,14 +1,14 @@
-// Tidied JSON, with a note of where each of its lines starts, so that any one line
-// can be had without reading through those before it. Nothing in here draws
-// anything.
-
-// Lives in `src/json_lines/`. `pub` lets the view reach it.
-pub mod tokens;
+// Text with a note of where each of its lines starts, so that any one line can be
+// had without reading through those before it. Tidy and the JSON view show one.
+// Nothing in here draws anything.
 
 // The most of one line that is shown, in characters.
 const LONGEST_SHOWN: usize = 2_000;
 
-pub struct JsonLines {
+// How many characters wide egui draws a tab.
+const TAB_WIDTH: usize = 4;
+
+pub struct TextLines {
     text: String,
     // Where each line starts, counted in bytes from the start of `text`.
     starts: Vec<usize>,
@@ -16,10 +16,10 @@ pub struct JsonLines {
     widest: usize,
 }
 
-impl JsonLines {
+impl TextLines {
     /// Reads through `text` once, noting where each line starts and how wide the
     /// widest is. The `String` is moved in, not copied.
-    pub fn new(text: String) -> JsonLines {
+    pub fn new(text: String) -> TextLines {
         let mut starts: Vec<usize> = Vec::new();
         let mut widest: usize = 0;
         let mut start: usize = 0;
@@ -27,12 +27,12 @@ impl JsonLines {
         // `split` hands out each line in turn, without its line break.
         for line in text.split('\n') {
             starts.push(start);
-            widest = widest.max(shown_width(line));
+            widest = widest.max(shown_width(without_return(line)));
             // The next line is past this one and its break, which is one byte.
             start += line.len() + 1;
         }
 
-        JsonLines {
+        TextLines {
             text,
             starts,
             widest,
@@ -65,7 +65,7 @@ impl JsonLines {
     /// there is no such line.
     // The `&str` is a "slice": a view into `self.text`, with nothing copied. In
     // full this is `fn line<'a>(&'a self, ..) -> Option<&'a str>`, so a line
-    // can't be kept after the `JsonLines` is gone. Rust lets us leave the `'a`
+    // can't be kept after the `TextLines` is gone. Rust lets us leave the `'a`
     // out when there is only `&self` it could be borrowing from.
     pub fn line(&self, row: usize) -> Option<&str> {
         // `get` gives `None` past the end, where `[row]` would crash.
@@ -76,8 +76,14 @@ impl JsonLines {
             None => self.text.len(),
         };
 
-        Some(&self.text[start..end])
+        Some(without_return(&self.text[start..end]))
     }
+}
+
+/// Windows ends a line with `\r\n`, and HTML from a server often does. We split at
+/// the `\n`, which leaves the `\r` to be dropped here.
+fn without_return(line: &str) -> &str {
+    line.strip_suffix('\r').unwrap_or(line)
 }
 
 /// The part of `line` that is shown, and how many characters that leaves out.
@@ -111,5 +117,10 @@ fn shown_width(line: &str) -> usize {
         0
     };
 
-    shown.chars().count() + note_width
+    let shown_width: usize = shown
+        .chars()
+        .map(|character| if character == '\t' { TAB_WIDTH } else { 1 })
+        .sum();
+
+    shown_width + note_width
 }

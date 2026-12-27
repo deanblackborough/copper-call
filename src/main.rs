@@ -3,10 +3,10 @@
 // in a folder with its name, as `request.rs` and `request/` are.
 mod app;
 mod history;
-mod json_lines;
 mod performance;
 mod request;
 mod sending;
+mod text_lines;
 mod tidy;
 mod ui;
 

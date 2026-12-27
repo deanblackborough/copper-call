@@ -1,26 +1,28 @@
 // Text drawn a line at a time, for the JSON view and for Tidy. Only the lines on
 // screen are drawn, so a long reply costs no more to draw than a short one.
 
+use std::sync::Arc;
+
 use eframe::egui;
 use eframe::egui::text::LayoutJob;
 
-use crate::json_lines::{self, JsonLines};
+use crate::text_lines::{self, TextLines};
 use crate::ui::text_area::Look;
 use crate::ui::{json_colour, style, theme};
 
-pub fn show(ui: &mut egui::Ui, lines: &JsonLines, look: Look, reply_number: u64) {
+pub fn show(ui: &mut egui::Ui, lines: &TextLines, look: Look, reply_number: u64) {
     // The same box as the views that are still a `TextEdit`.
     let frame: egui::Frame = style::text_box_frame(ui.visuals());
 
     frame.show(ui, |ui| draw_rows(ui, lines, look, reply_number));
 }
 
-fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, look: Look, reply_number: u64) {
+fn draw_rows(ui: &mut egui::Ui, lines: &TextLines, look: Look, reply_number: u64) {
     // No gap between lines, so a row is exactly as tall as its text.
     ui.spacing_mut().item_spacing.y = 0.0;
     // Every row is the same height, which is how we know where row 90,000 is
     // without drawing the ones above it.
-    let row_height: f32 = ui.text_style_height(&egui::TextStyle::Monospace);
+    let row_height: f32 = line_height(ui);
 
     // egui can't measure lines it doesn't draw, so how far there is to scroll
     // sideways comes from the length of the widest. In a monospace font, every
@@ -82,17 +84,31 @@ fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, look: Look, reply_number: u64
     }
 }
 
+/// How tall egui draws a line. It rounds that to whole pixels, so it can differ
+/// from the font's own figure, `text_style_height`, by enough to make scrolling
+/// stutter.
+fn line_height(ui: &egui::Ui) -> f32 {
+    let font: egui::FontId = egui::TextStyle::Monospace.resolve(ui.style());
+    // A "galley" is text laid out and ready to draw. The colour makes no
+    // difference to its size.
+    let galley: Arc<egui::Galley> =
+        ui.painter()
+            .layout_no_wrap(String::from(" "), font, egui::Color32::WHITE);
+
+    galley.size().y
+}
+
 /// Draws the lines on screen, placing them from the top of the view. Placed from
 /// the top of the reply, millions of points above the screen, each one would be
 /// rounded by a point or two.
 fn draw_rows_in_view(
     ui: &mut egui::Ui,
-    lines: &JsonLines,
+    lines: &TextLines,
     look: Look,
     position: f64,
     view: egui::Rangef,
 ) {
-    let row_height: f32 = ui.text_style_height(&egui::TextStyle::Monospace);
+    let row_height: f32 = line_height(ui);
     // `as usize` drops the fraction, and gives zero for a number below zero.
     let first_row: usize = (position / f64::from(row_height)) as usize;
     // How much of the first row is scrolled off the top.
@@ -141,7 +157,7 @@ fn next_position(position: f64, egui_position: f32, end: f32, wheel: Option<f32>
 fn draw_line(ui: &mut egui::Ui, line: &str, look: Look) {
     let font: egui::FontId = egui::TextStyle::Monospace.resolve(ui.style());
     let mut job: LayoutJob = LayoutJob::default();
-    let (shown, left_out): (&str, usize) = json_lines::cut(line);
+    let (shown, left_out): (&str, usize) = text_lines::cut(line);
 
     match look {
         Look::Json => json_colour::append(&mut job, shown, &font),
@@ -154,7 +170,7 @@ fn draw_line(ui: &mut egui::Ui, line: &str, look: Look) {
 
     if left_out > 0 {
         let format: egui::TextFormat = egui::TextFormat::simple(font, theme::JSON_PUNCTUATION);
-        job.append(&json_lines::note(left_out), 0.0, format);
+        job.append(&text_lines::note(left_out), 0.0, format);
     }
 
     // `extend` keeps it on one line, however long. Wrapping would make its row

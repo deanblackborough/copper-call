@@ -6,7 +6,7 @@ use std::str::Chars;
 
 use serde_json::value::RawValue;
 
-use crate::json_lines::JsonLines;
+use crate::text_lines::TextLines;
 
 const INDENT: &str = "  ";
 
@@ -36,17 +36,19 @@ enum Escapes {
 
 /// A tidied copy of a document, marked with the sort of document it was.
 pub enum Tidied {
-    Json(JsonLines),
+    Json(TextLines),
     // HTML or XML.
-    Markup(String),
+    Markup(TextLines),
 }
 
 impl Tidied {
     /// The bytes held by the text, and by any note of where its lines start.
     pub fn held_bytes(&self) -> (usize, usize) {
         match self {
-            Tidied::Json(lines) => (lines.text_bytes(), lines.position_bytes()),
-            Tidied::Markup(text) => (text.capacity(), 0),
+            // Either case holds the same sort of thing, so one arm takes both.
+            Tidied::Json(lines) | Tidied::Markup(lines) => {
+                (lines.text_bytes(), lines.position_bytes())
+            }
         }
     }
 }
@@ -76,9 +78,9 @@ pub fn tidy(text: &str) -> Option<Tidied> {
         // `map` changes what is inside a `Some` and leaves `None` alone. It takes
         // a function, and a case's name is one too: it wraps a value in the case.
         '{' | '[' => tidy_json(text, Escapes::Plain)
-            .map(JsonLines::new)
+            .map(TextLines::new)
             .map(Tidied::Json),
-        '<' => Some(Tidied::Markup(tidy_markup(text))),
+        '<' => Some(Tidied::Markup(TextLines::new(tidy_markup(text)))),
         _ => None,
     }
 }
