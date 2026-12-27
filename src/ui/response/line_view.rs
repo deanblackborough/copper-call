@@ -1,20 +1,21 @@
-// The JSON view. It draws only the lines that are on screen, so a long reply costs
-// no more to draw than a short one.
+// Text drawn a line at a time, for the JSON view and for Tidy. Only the lines on
+// screen are drawn, so a long reply costs no more to draw than a short one.
 
 use eframe::egui;
 use eframe::egui::text::LayoutJob;
 
 use crate::json_lines::{self, JsonLines};
+use crate::ui::text_area::Look;
 use crate::ui::{json_colour, style, theme};
 
-pub fn show(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
-    // The same box as the Raw and Tidy views.
+pub fn show(ui: &mut egui::Ui, lines: &JsonLines, look: Look, reply_number: u64) {
+    // The same box as the views that are still a `TextEdit`.
     let frame: egui::Frame = style::text_box_frame(ui.visuals());
 
-    frame.show(ui, |ui| draw_rows(ui, lines, reply_number));
+    frame.show(ui, |ui| draw_rows(ui, lines, look, reply_number));
 }
 
-fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
+fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, look: Look, reply_number: u64) {
     // No gap between lines, so a row is exactly as tall as its text.
     ui.spacing_mut().item_spacing.y = 0.0;
     // Every row is the same height, which is how we know where row 90,000 is
@@ -33,15 +34,16 @@ fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
     // slow scroll would be lost. We keep the position ourselves as an `f64`, and
     // give egui a copy for its scroll bar. `get_temp` and `insert_temp` keep any
     // value of ours in egui's memory, under an id.
-    let position_id: egui::Id = ui.make_persistent_id(("response_json_position", reply_number));
+    let position_id: egui::Id = ui.make_persistent_id(("response_lines_position", reply_number));
     let position: f64 = ui
         .data(|data| data.get_temp(position_id))
         .unwrap_or_default();
 
     // egui remembers how far each scroll area has been scrolled by its id. A new
-    // id for each reply starts each one at the top left.
+    // id for each reply starts each one at the top left. Tidy and JSON share it,
+    // so changing between them keeps your place.
     let scroll_area: egui::ScrollArea = egui::ScrollArea::both()
-        .id_salt(("response_json", reply_number))
+        .id_salt(("response_lines", reply_number))
         // Without this the box would shrink to the width of the lines in it.
         .auto_shrink(false)
         .vertical_scroll_offset(position as f32);
@@ -61,7 +63,7 @@ fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
             ui.set_min_width(width);
             ui.set_height(height);
             let view: egui::Rangef = egui::Rangef::new(view_top, view_top + viewport.height());
-            draw_rows_in_view(ui, lines, position, view);
+            draw_rows_in_view(ui, lines, look, position, view);
         });
 
     let taken: bool = wheel != 0.0 && ui.input(|input| input.smooth_scroll_delta().y) == 0.0;
@@ -83,7 +85,13 @@ fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
 /// Draws the lines on screen, placing them from the top of the view. Placed from
 /// the top of the reply, millions of points above the screen, each one would be
 /// rounded by a point or two.
-fn draw_rows_in_view(ui: &mut egui::Ui, lines: &JsonLines, position: f64, view: egui::Rangef) {
+fn draw_rows_in_view(
+    ui: &mut egui::Ui,
+    lines: &JsonLines,
+    look: Look,
+    position: f64,
+    view: egui::Rangef,
+) {
     let row_height: f32 = ui.text_style_height(&egui::TextStyle::Monospace);
     // `as usize` drops the fraction, and gives zero for a number below zero.
     let first_row: usize = (position / f64::from(row_height)) as usize;
@@ -105,7 +113,7 @@ fn draw_rows_in_view(ui: &mut egui::Ui, lines: &JsonLines, position: f64, view: 
         for row in first_row..past_last_row {
             // `if let` runs the block only if there is a line.
             if let Some(line) = lines.line(row) {
-                draw_line(ui, line);
+                draw_line(ui, line, look);
             }
         }
     });
@@ -130,11 +138,19 @@ fn next_position(position: f64, egui_position: f32, end: f32, wheel: Option<f32>
     }
 }
 
-fn draw_line(ui: &mut egui::Ui, line: &str) {
+fn draw_line(ui: &mut egui::Ui, line: &str, look: Look) {
     let font: egui::FontId = egui::TextStyle::Monospace.resolve(ui.style());
     let mut job: LayoutJob = LayoutJob::default();
     let (shown, left_out): (&str, usize) = json_lines::cut(line);
-    json_colour::append(&mut job, shown, &font);
+
+    match look {
+        Look::Json => json_colour::append(&mut job, shown, &font),
+        Look::Plain => {
+            let format: egui::TextFormat =
+                egui::TextFormat::simple(font.clone(), ui.visuals().text_color());
+            job.append(shown, 0.0, format);
+        }
+    }
 
     if left_out > 0 {
         let format: egui::TextFormat = egui::TextFormat::simple(font, theme::JSON_PUNCTUATION);

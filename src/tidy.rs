@@ -49,14 +49,6 @@ impl Tidied {
             Tidied::Markup(text) => (text.capacity(), 0),
         }
     }
-
-    /// Lends out the text. The `Tidied` keeps it.
-    pub fn text(&self) -> &str {
-        match self {
-            Tidied::Json(lines) => lines.text(),
-            Tidied::Markup(text) => text,
-        }
-    }
 }
 
 /// One part of an HTML or XML document.

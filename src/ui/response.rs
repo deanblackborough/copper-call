@@ -1,7 +1,7 @@
 // Only the response uses these, so they are in `src/ui/response/`.
 pub mod copy_button;
 mod details_view;
-mod json_view;
+mod line_view;
 mod reply_text;
 
 use eframe::egui;
@@ -33,7 +33,7 @@ pub enum Format {
     Raw,
     // With line breaks and indents.
     Tidy,
-    // Tidied, and drawn a line at a time. Anything but JSON looks as in `Tidy`.
+    // As `Tidy`, in colour. Anything but JSON looks as in `Tidy`.
     #[default]
     Json,
 }
@@ -43,8 +43,8 @@ pub enum Format {
 enum Shown<'a> {
     // Drawn whole, in a text box.
     Text(&'a str),
-    // Drawn a line at a time.
-    Json(&'a JsonLines),
+    // Drawn a line at a time, in colour or not.
+    Lines(&'a JsonLines, Look),
 }
 
 impl Format {
@@ -176,7 +176,7 @@ fn text_to_copy<'a>(call_state: &CallState, body: &Shown<'a>) -> Option<&'a str>
 
     let text: &'a str = match body {
         Shown::Text(text) => text,
-        Shown::Json(lines) => lines.text(),
+        Shown::Lines(lines, _) => lines.text(),
     };
 
     // `then_some` gives `Some` if true, so an empty body leaves the clipboard be.
@@ -229,7 +229,7 @@ fn draw_status_bar(
 fn draw_body(ui: &mut egui::Ui, body: Shown<'_>, reply_number: u64) {
     match body {
         Shown::Text(text) => draw_text(ui, text),
-        Shown::Json(lines) => json_view::show(ui, lines, reply_number),
+        Shown::Lines(lines, look) => line_view::show(ui, lines, look, reply_number),
     }
 }
 
@@ -249,10 +249,14 @@ fn shown_body(content: &Content, format: Format) -> (Shown<'_>, Option<Part>) {
         // once, and the first arm that fits is the one taken.
         Content::Read { text, tidied, .. } => match (format, tidied) {
             (Format::Json, Some(Tidied::Json(lines))) => {
-                (Shown::Json(lines), Some(Part::ResponseJson))
+                (Shown::Lines(lines, Look::Json), Some(Part::ResponseJson))
             }
-            (Format::Tidy | Format::Json, Some(tidied)) => {
-                (Shown::Text(tidied.text()), Some(Part::ResponseTidy))
+            (Format::Tidy, Some(Tidied::Json(lines))) => {
+                (Shown::Lines(lines, Look::Plain), Some(Part::ResponseTidy))
+            }
+            // HTML and XML are still drawn whole.
+            (Format::Tidy | Format::Json, Some(Tidied::Markup(markup))) => {
+                (Shown::Text(markup), Some(Part::ResponseTidy))
             }
             // Raw, or nothing tidied: the text as it arrived. With none, there
             // is nothing to time.
