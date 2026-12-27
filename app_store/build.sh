@@ -32,6 +32,12 @@ if [[ "$locked_version" != "$winit_version" ]]; then
     fail "Cargo.lock has winit $locked_version, but the patch is for $winit_version"
 fi
 
+# The licences the About window shows must be those of what is about to be built.
+mkdir -p "$work"
+"$project/licences/generate.sh" "$work/third-party.txt"
+cmp -s "$work/third-party.txt" "$project/licences/third-party.txt" ||
+    fail "licences/third-party.txt is out of date: run licences/generate.sh"
+
 # Makes sure Cargo has downloaded `winit`, then takes a fresh copy of it.
 cargo fetch --locked
 sources=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"winit-$winit_version")

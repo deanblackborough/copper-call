@@ -13,6 +13,7 @@ use crate::performance::timings::{Part, Timings};
 use crate::request::url_parts::{self, Scheme};
 use crate::request::{auth, curl, header_rows};
 use crate::sending::client::{self, CallState, Client, Content, Reply};
+use crate::ui::about::About;
 use crate::ui::response::copy_button::CopyButton;
 use crate::ui::top_bar::url_suggestions;
 use crate::ui::{history_panel, request, response, style, top_bar};
@@ -45,6 +46,8 @@ pub struct CopperCallApp {
     copied_at: Option<Instant>,
     // The past URLs offered under the address field.
     suggestions: url_suggestions::Suggestions,
+    // The About button and its window.
+    about: About,
 }
 
 impl CopperCallApp {
@@ -276,7 +279,8 @@ impl eframe::App for CopperCallApp {
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
                 // A panel claims its space first, so this goes before the request.
                 let started: Instant = Instant::now();
-                let chosen: Option<(Method, String)> = history_panel::show(left, &self.history);
+                let chosen: Option<(Method, String)> =
+                    history_panel::show(left, &self.history, &mut self.about);
                 self.timings.note(Part::History, started.elapsed());
                 // Runs only when `chosen` holds a value, and names its two parts.
                 if let Some((method, url)) = chosen {
@@ -319,5 +323,8 @@ impl eframe::App for CopperCallApp {
                 }
             });
         });
+
+        // Drawn last, so that it lies over everything else.
+        self.about.window(ui.ctx());
     }
 }

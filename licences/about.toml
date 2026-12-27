@@ -1,0 +1,28 @@
+# Settings for `cargo-about`, which collects the licences. See `generate.sh`.
+
+# The licences the app may be built from. `cargo-about` stops if a crate needs
+# one that isn't here, so nothing new gets in without being looked at.
+accepted = [
+    # Where a crate offers a choice, the first of these that it offers is used.
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    # For Unicode's tables of letters, used by the URL and text crates.
+    "Unicode-3.0",
+    # For the list of certificate authorities.
+    "CDLA-Permissive-2.0",
+    # For egui's fonts.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+
+# Only what goes into the Mac app: not other systems' crates, and not the ones
+# used only while building or testing.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Leaves out our own crate, which `publish = false` marks as private.
+private = { ignore = true }

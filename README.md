@@ -57,3 +57,16 @@ app_store/build.sh
 The program lands in `target/app_store/build/release/` and its icon in `target/app_store/AppIcon.icns`, not yet packaged
 together as an app. The patch is for `winit` 0.30.13, so
 the script stops if `Cargo.lock` has another version. `cargo run` and `cargo build` use the normal `winit`.
+
+It also needs [cargo-about](https://github.com/EmbarkStudios/cargo-about), which collects the licences shown in the
+app's About window:
+
+```bash
+cargo install cargo-about --version 0.9.3 --locked --features cli
+```
+
+After changing dependencies, write that list again, or the build script stops:
+
+```bash
+licences/generate.sh
+```
