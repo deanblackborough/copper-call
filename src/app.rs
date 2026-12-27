@@ -113,8 +113,8 @@ impl CopperCallApp {
             context.request_repaint_after(time_left);
             return top_bar::CurlButton::Copied;
         }
-        if self.address.trim().is_empty() {
-            return top_bar::CurlButton::Blocked("Type a URL first".to_string());
+        if let Some(problem) = url_parts::problem(&self.address) {
+            return top_bar::CurlButton::Blocked(problem.to_string());
         }
 
         match self.typed_headers() {
@@ -148,8 +148,15 @@ impl CopperCallApp {
         // Whatever happens next, the reply on show is going.
         response::raw_view::forget(context);
 
-        // Checked before anything else, so a mistake in a header sends nothing,
-        // rather than a request without it.
+        // Left to the sending code, a bad URL gets an answer such as "invalid uri
+        // character", so it is checked here first.
+        if let Some(problem) = url_parts::problem(&self.address) {
+            self.call_state = CallState::Failed(problem.to_string());
+            return;
+        }
+
+        // Checked before anything is sent, so a mistake in a header sends
+        // nothing, rather than a request without it.
         let typed_headers: HeaderMap = match self.typed_headers() {
             Ok(headers) => headers,
             Err(problem) => {
@@ -166,11 +173,8 @@ impl CopperCallApp {
         // The thread gets its own copies, so you can keep editing while it works.
         let url: String = url_parts::full_url(self.scheme, &self.address);
 
-        // Noted as it is sent, whatever comes back. With nothing typed, nothing
-        // is sent, so there is nothing to note.
-        if !self.address.trim().is_empty() {
-            self.history.record(self.method.clone(), url.clone());
-        }
+        // Noted as it is sent, whatever comes back.
+        self.history.record(self.method.clone(), url.clone());
 
         // Our end of the channel that the reply will come back on.
         let receiver: Receiver<Result<Reply, ureq::Error>> = self.client.send_in_background(
