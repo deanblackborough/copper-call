@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use eframe::egui;
 
 use crate::ui::theme;
@@ -5,6 +7,9 @@ use crate::ui::theme;
 // The space around and between things. egui measures in "points", which become
 // two pixels each on a Retina screen.
 pub const SPACE: i8 = 12;
+
+// How long a button says "Copied".
+pub const COPIED_FOR: Duration = Duration::from_secs(2);
 
 // Added to each of egui's text sizes, which makes its usual 13 points 15.
 const BIGGER_TEXT: f32 = 2.0;

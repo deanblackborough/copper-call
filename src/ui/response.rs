@@ -1,4 +1,5 @@
 // Only the response uses these, so they are in `src/ui/response/`.
+pub mod copy_button;
 mod json_view;
 mod reply_text;
 
@@ -8,6 +9,7 @@ use http::{HeaderMap, header};
 use crate::json_lines::JsonLines;
 use crate::sending::client::{CallState, Content, Reply};
 use crate::tidy::Tidied;
+use crate::ui::response::copy_button::CopyButton;
 use crate::ui::{tabs, text_area};
 
 /// The tabs above the response. egui draws everything afresh each time, so which
@@ -77,6 +79,7 @@ pub fn show(
     selected_format: &mut Format,
     call_state: &CallState,
     reply_number: u64,
+    copy_button: &mut CopyButton,
 ) {
     // `match` will not compile until every case is handled. The names in
     // brackets take out the data that case carries, and `_` ignores it.
@@ -93,11 +96,17 @@ pub fn show(
 
     draw_tab_row(ui, selected_tab, selected_format);
 
+    // Only the body's tab has it, as only there is a view chosen.
+    let to_copy: Option<&str> = match selected_tab {
+        Tab::Body => text_to_copy(call_state, &body),
+        Tab::Headers | Tab::Details => None,
+    };
+
     // Bottom up, so the status bar takes its space first and the content gets
     // what is left. The Call button does the same from right to left.
     let bottom_up: egui::Layout = egui::Layout::bottom_up(egui::Align::Min);
     ui.with_layout(bottom_up, |ui| {
-        draw_status_bar(ui, &status);
+        draw_status_bar(ui, &status, to_copy, copy_button);
 
         // Back to the usual direction for what sits above the bar.
         let top_down: egui::Layout = egui::Layout::top_down(egui::Align::Min);
@@ -137,8 +146,35 @@ fn draw_format_choice(ui: &mut egui::Ui, selected_format: &mut Format) {
     });
 }
 
-/// The dark bar under the response, holding the response code and message.
-fn draw_status_bar(ui: &mut egui::Ui, status: &str) {
+/// The reply's body as the chosen view shows it, or `None` if there is no body
+/// to copy. What we say in its place isn't offered.
+// With two references coming in, Rust can't guess which the answer borrows
+// from, so here the lifetime `'a` has to be written.
+fn text_to_copy<'a>(call_state: &CallState, body: &Shown<'a>) -> Option<&'a str> {
+    let CallState::Replied(reply) = call_state else {
+        return None;
+    };
+    if matches!(reply.content, Content::TooLarge) {
+        return None;
+    }
+
+    let text: &'a str = match body {
+        Shown::Text(text) => text,
+        Shown::Json(lines) => lines.text(),
+    };
+
+    // `then_some` gives `Some` if true, so an empty body leaves the clipboard be.
+    (!text.is_empty()).then_some(text)
+}
+
+/// The dark bar under the response, holding the response code and message, and
+/// the Copy button.
+fn draw_status_bar(
+    ui: &mut egui::Ui,
+    status: &str,
+    to_copy: Option<&str>,
+    copy_button: &mut CopyButton,
+) {
     // A `Frame` is a background, border and margin around what is drawn inside.
     let frame: egui::Frame = egui::Frame::new()
         // Darker than the text boxes, like Prune's status bar, so it doesn't
@@ -154,8 +190,22 @@ fn draw_status_bar(ui: &mut egui::Ui, status: &str) {
         ui.horizontal(|ui| {
             // Without this the bar would only be as wide as its text.
             ui.set_min_width(ui.available_width());
-            // `truncate` cuts a long status short with "…". Hovering shows it all.
-            ui.add(egui::Label::new(status).truncate());
+
+            // Right to left, so the button takes its space first and the status
+            // gets the rest.
+            let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(right_to_left, |ui| {
+                if let Some(text) = to_copy {
+                    copy_button.show(ui, text);
+                }
+
+                let left_to_right: egui::Layout = egui::Layout::left_to_right(egui::Align::Center);
+                // `truncate` cuts a long status short with "…". Hovering shows
+                // it all.
+                ui.with_layout(left_to_right, |ui| {
+                    ui.add(egui::Label::new(status).truncate());
+                });
+            });
         });
     });
 }

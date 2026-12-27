@@ -1,5 +1,5 @@
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use eframe::egui;
 use http::{HeaderMap, Method, header};
@@ -10,11 +10,9 @@ use crate::history::{self, History, Outcome};
 use crate::request::url_parts::{self, Scheme};
 use crate::request::{auth, curl, header_rows};
 use crate::sending::client::{self, CallState, Client, Reply};
+use crate::ui::response::copy_button::CopyButton;
 use crate::ui::top_bar::url_suggestions;
 use crate::ui::{history_panel, request, response, style, top_bar};
-
-// How long the Copy curl button says "Copied".
-const COPIED_FOR: Duration = Duration::from_secs(2);
 
 // A `struct` holds data, and an `impl` block gives it functions. PHP puts both in
 // a class. `Default` builds the struct from each field's own default value: empty
@@ -34,6 +32,8 @@ pub struct CopperCallApp {
     response_format: response::Format,
     // Goes up by one with each reply, so the JSON view can tell them apart.
     reply_number: u64,
+    // The Copy button under the response.
+    copy_button: CopyButton,
     history: History,
     // When a `curl` command was last copied. An `Option` is either `Some` with a
     // value, or `None`. Rust has no `null`.
@@ -77,7 +77,7 @@ impl CopperCallApp {
     fn curl_button(&self, context: &egui::Context) -> top_bar::CurlButton {
         // `checked_sub` gives `None` once more time than that has passed.
         if let Some(copied_at) = self.copied_at
-            && let Some(time_left) = COPIED_FOR.checked_sub(copied_at.elapsed())
+            && let Some(time_left) = style::COPIED_FOR.checked_sub(copied_at.elapsed())
         {
             // egui only redraws when something happens, or when asked. Asking on
             // every redraw while the label is up means the change back isn't
@@ -172,6 +172,8 @@ impl eframe::App for CopperCallApp {
         if let Some(reply) = self.call_state.check_for_reply() {
             self.response_format = response::Format::suiting(&reply.reply_headers);
             self.reply_number += 1;
+            // This one hasn't been copied, so the button must not say it has.
+            self.copy_button = CopyButton::default();
         }
 
         // Once the call has ended, the history notes how. On later frames there
@@ -252,6 +254,7 @@ impl eframe::App for CopperCallApp {
                     &mut self.response_format,
                     &self.call_state,
                     self.reply_number,
+                    &mut self.copy_button,
                 );
             });
         });
