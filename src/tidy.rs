@@ -33,19 +33,18 @@ pub enum Tidied {
 }
 
 impl Tidied {
+    /// The bytes held by the text, and by any note of where its lines start.
+    pub fn held_bytes(&self) -> (usize, usize) {
+        match self {
+            Tidied::Json(lines) => (lines.text_bytes(), lines.position_bytes()),
+            Tidied::Markup(text) => (text.capacity(), 0),
+        }
+    }
+
     /// Lends out the text. The `Tidied` keeps it.
     pub fn text(&self) -> &str {
         match self {
             Tidied::Json(lines) => lines.text(),
-            Tidied::Markup(text) => text,
-        }
-    }
-
-    /// Hands over the text. Taking `self`, not `&self`, uses up the `Tidied`, so
-    /// the `String` is moved out rather than copied.
-    pub fn into_text(self) -> String {
-        match self {
-            Tidied::Json(lines) => lines.into_text(),
             Tidied::Markup(text) => text,
         }
     }

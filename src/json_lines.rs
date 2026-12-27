@@ -47,8 +47,20 @@ impl JsonLines {
         &self.text
     }
 
+    // Taking `self`, not `&self`, uses up the `JsonLines`, so the `String` is
+    // moved out rather than copied.
     pub fn into_text(self) -> String {
         self.text
+    }
+
+    /// The bytes held by the text, and by the note of where its lines start.
+    // `capacity` is the room set aside, which can be more than is filled.
+    pub fn text_bytes(&self) -> usize {
+        self.text.capacity()
+    }
+
+    pub fn position_bytes(&self) -> usize {
+        self.starts.capacity() * std::mem::size_of::<usize>()
     }
 
     pub fn count(&self) -> usize {

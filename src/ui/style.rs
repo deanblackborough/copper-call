@@ -43,6 +43,17 @@ pub fn apply(context: &egui::Context) {
     });
 }
 
+/// The box around something to read that isn't a text field, made to look like
+/// one. The border is 1 point wide, so what is inside starts 12 in and 6 down,
+/// as it does in a text field.
+pub fn text_box_frame(visuals: &egui::Visuals) -> egui::Frame {
+    egui::Frame::new()
+        .fill(visuals.extreme_bg_color)
+        .stroke(visuals.widgets.inactive.bg_stroke)
+        .corner_radius(visuals.widgets.inactive.corner_radius)
+        .inner_margin(egui::Margin::symmetric(11, 5))
+}
+
 /// The background and margin for a panel. A panel's margin is not part of the
 /// style above, so each panel is given this.
 pub fn panel_frame(style: &egui::Style) -> egui::Frame {

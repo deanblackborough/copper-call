@@ -6,18 +6,12 @@ use std::ops::Range;
 use eframe::egui;
 use eframe::egui::text::LayoutJob;
 
-use crate::json_lines::tokens::{self, Kind};
 use crate::json_lines::{self, JsonLines};
-use crate::ui::theme;
+use crate::ui::{json_colour, style, theme};
 
 pub fn show(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
-    // The same box as the Raw and Tidy views. The border is 1 point wide, so the
-    // text starts 12 in and 6 down, as it does there.
-    let frame: egui::Frame = egui::Frame::new()
-        .fill(ui.visuals().extreme_bg_color)
-        .stroke(ui.visuals().widgets.inactive.bg_stroke)
-        .corner_radius(ui.visuals().widgets.inactive.corner_radius)
-        .inner_margin(egui::Margin::symmetric(11, 5));
+    // The same box as the Raw and Tidy views.
+    let frame: egui::Frame = style::text_box_frame(ui.visuals());
 
     frame.show(ui, |ui| draw_rows(ui, lines, reply_number));
 }
@@ -64,16 +58,9 @@ fn draw_rows(ui: &mut egui::Ui, lines: &JsonLines, reply_number: u64) {
 
 fn draw_line(ui: &mut egui::Ui, line: &str) {
     let font: egui::FontId = egui::TextStyle::Monospace.resolve(ui.style());
-    // A `LayoutJob` is one run of text in several styles, much as a line of HTML
-    // might hold several `<span>`s.
     let mut job: LayoutJob = LayoutJob::default();
     let (shown, left_out): (&str, usize) = json_lines::cut(line);
-
-    for token in tokens::split(shown) {
-        let format: egui::TextFormat = egui::TextFormat::simple(font.clone(), colour(token.kind));
-        // The number is extra space to leave before the text.
-        job.append(token.text, 0.0, format);
-    }
+    json_colour::append(&mut job, shown, &font);
 
     if left_out > 0 {
         let format: egui::TextFormat = egui::TextFormat::simple(font, theme::JSON_PUNCTUATION);
@@ -84,15 +71,4 @@ fn draw_line(ui: &mut egui::Ui, line: &str) {
     // taller than the rest.
     let label: egui::Label = egui::Label::new(job).extend();
     ui.add(label);
-}
-
-fn colour(kind: Kind) -> egui::Color32 {
-    // Add a `Kind` and this stops compiling until it has a colour.
-    match kind {
-        Kind::Key => theme::JSON_KEY,
-        Kind::Text => theme::JSON_STRING,
-        Kind::Number => theme::JSON_NUMBER,
-        Kind::Word => theme::JSON_WORD,
-        Kind::Punctuation => theme::JSON_PUNCTUATION,
-    }
 }

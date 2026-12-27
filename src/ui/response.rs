@@ -1,5 +1,6 @@
 // Only the response uses these, so they are in `src/ui/response/`.
 pub mod copy_button;
+mod details_view;
 mod json_view;
 mod reply_text;
 
@@ -7,10 +8,12 @@ use eframe::egui;
 use http::{HeaderMap, header};
 
 use crate::json_lines::JsonLines;
+use crate::performance::Performance;
 use crate::sending::client::{CallState, Content, Reply};
 use crate::tidy::Tidied;
 use crate::ui::response::copy_button::CopyButton;
-use crate::ui::{tabs, text_area};
+use crate::ui::tabs;
+use crate::ui::text_area::{self, Look};
 
 /// The tabs above the response. egui draws everything afresh each time, so which
 /// one is selected is ours to remember, and the app does.
@@ -80,6 +83,7 @@ pub fn show(
     call_state: &CallState,
     reply_number: u64,
     copy_button: &mut CopyButton,
+    performance: &Performance<'_>,
 ) {
     // `match` will not compile until every case is handled. The names in
     // brackets take out the data that case carries, and `_` ignores it.
@@ -112,9 +116,8 @@ pub fn show(
         let top_down: egui::Layout = egui::Layout::top_down(egui::Align::Min);
         ui.with_layout(top_down, |ui| match selected_tab {
             Tab::Body => draw_body(ui, body, reply_number),
-            // The last argument is a function, handed over without calling it.
-            Tab::Headers => draw_reply_text(ui, call_state, "headers", reply_text::headers),
-            Tab::Details => draw_reply_text(ui, call_state, "details", reply_text::details),
+            Tab::Headers => draw_headers(ui, call_state),
+            Tab::Details => draw_details(ui, call_state, performance),
         });
     });
 }
@@ -222,7 +225,7 @@ fn draw_text(ui: &mut egui::Ui, text: &str) {
     // can't be changed, so given one, egui makes the area read-only. The text
     // can still be selected and copied.
     let mut read_only_text: &str = text;
-    text_area::show(ui, "response", "", &mut read_only_text);
+    text_area::show(ui, "response", "", &mut read_only_text, Look::Plain);
 }
 
 fn shown_body(content: &Content, format: Format) -> Shown<'_> {
@@ -239,21 +242,23 @@ fn shown_body(content: &Content, format: Format) -> Shown<'_> {
     }
 }
 
-/// The Headers and Details tabs: text made from the reply by `describe`.
-fn draw_reply_text(
-    ui: &mut egui::Ui,
-    call_state: &CallState,
-    id: &str,
-    // `fn(&Reply) -> String` is the type of any function shaped like that.
-    describe: fn(&Reply) -> String,
-) {
+fn draw_headers(ui: &mut egui::Ui, call_state: &CallState) {
     // Empty until there is a reply.
     let text: String = if let CallState::Replied(reply) = call_state {
-        describe(reply)
+        reply_text::headers(reply)
     } else {
         String::new()
     };
 
     let mut read_only_text: &str = &text;
-    text_area::show(ui, id, "", &mut read_only_text);
+    text_area::show(ui, "headers", "", &mut read_only_text, Look::Plain);
+}
+
+fn draw_details(ui: &mut egui::Ui, call_state: &CallState, performance: &Performance<'_>) {
+    let reply: Option<&Reply> = match call_state {
+        CallState::Replied(reply) => Some(reply),
+        CallState::NotSent | CallState::Waiting(_) | CallState::Failed(_) => None,
+    };
+
+    details_view::show(ui, reply, performance);
 }

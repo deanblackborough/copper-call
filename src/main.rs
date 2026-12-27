@@ -4,6 +4,7 @@
 mod app;
 mod history;
 mod json_lines;
+mod performance;
 mod request;
 mod sending;
 mod tidy;
@@ -11,6 +12,10 @@ mod ui;
 
 use app::CopperCallApp;
 use eframe::egui;
+
+// Every piece of memory the program asks for goes through this one.
+#[global_allocator]
+static ALLOCATOR: performance::memory::Counting = performance::memory::Counting;
 
 fn main() -> eframe::Result<()> {
     let app_name: &str = "Copper Call";

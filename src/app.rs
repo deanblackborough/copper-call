@@ -1,5 +1,5 @@
 use std::sync::mpsc::Receiver;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use http::{HeaderMap, Method, header};
@@ -7,9 +7,12 @@ use http::{HeaderMap, Method, header};
 // `crate` means the top of this project, so `crate::ui` is `src/ui/` whichever
 // file you are in.
 use crate::history::{self, History, Outcome};
+use crate::performance::Performance;
+use crate::performance::memory::Holdings;
+use crate::performance::timings::{Part, Timings};
 use crate::request::url_parts::{self, Scheme};
 use crate::request::{auth, curl, header_rows};
-use crate::sending::client::{self, CallState, Client, Reply};
+use crate::sending::client::{self, CallState, Client, Content, Reply};
 use crate::ui::response::copy_button::CopyButton;
 use crate::ui::top_bar::url_suggestions;
 use crate::ui::{history_panel, request, response, style, top_bar};
@@ -34,6 +37,8 @@ pub struct CopperCallApp {
     reply_number: u64,
     // The Copy button under the response.
     copy_button: CopyButton,
+    // How long each part of the window has taken to draw.
+    timings: Timings,
     history: History,
     // When a `curl` command was last copied. An `Option` is either `Some` with a
     // value, or `None`. Rust has no `null`.
@@ -71,6 +76,38 @@ impl CopperCallApp {
 
         // A function's last line, with no `;`, is what it returns.
         Ok(headers)
+    }
+
+    /// What the app's own data takes up just now.
+    fn holdings(&self) -> Holdings {
+        let mut holdings: Holdings = Holdings {
+            request_body: self.request_form.body.capacity(),
+            history: self.history.held_bytes(),
+            // The rest stay at 0 unless there is a reply with a body.
+            ..Holdings::default()
+        };
+
+        if let CallState::Replied(reply) = &self.call_state
+            && let Content::Read { text, tidied, .. } = &reply.content
+        {
+            holdings.reply_body = text.capacity();
+            if let Some(tidied) = tidied {
+                (holdings.laid_out_copy, holdings.line_positions) = tidied.held_bytes();
+            }
+        }
+
+        holdings
+    }
+
+    /// Which timing the response, as just drawn, belongs to.
+    fn response_part(&self) -> Part {
+        match (self.response_tab, self.response_format) {
+            (response::Tab::Body, response::Format::Raw) => Part::ResponseRaw,
+            (response::Tab::Body, response::Format::Tidy) => Part::ResponseTidy,
+            (response::Tab::Body, response::Format::Json) => Part::ResponseJson,
+            (response::Tab::Headers, _) => Part::ResponseHeaders,
+            (response::Tab::Details, _) => Part::ResponseDetails,
+        }
     }
 
     /// How the Copy curl button should look just now.
@@ -174,6 +211,8 @@ impl eframe::App for CopperCallApp {
             self.reply_number += 1;
             // This one hasn't been copied, so the button must not say it has.
             self.copy_button = CopyButton::default();
+            // So that "slowest" tells of this reply, not of one before it.
+            self.timings.forget_slowest();
         }
 
         // Once the call has ended, the history notes how. On later frames there
@@ -189,7 +228,13 @@ impl eframe::App for CopperCallApp {
     ///
     /// `&mut self` is short for `self: &mut Self`: a borrowed `CopperCallApp`
     /// that we are allowed to change.
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // eframe's own timing of the redraw before this one, in seconds.
+        if let Some(seconds) = frame.info().cpu_usage {
+            let took: Duration = Duration::from_secs_f32(seconds);
+            self.timings.note(Part::WholeRedraw, took);
+        }
+
         // Panels claim space in the order they are added. The central panel
         // takes whatever is left, so it must come last.
         let top_panel: egui::Panel =
@@ -202,6 +247,8 @@ impl eframe::App for CopperCallApp {
             curl: self.curl_button(ui.ctx()),
         };
 
+        // Each part of the window is timed from just before it is drawn.
+        let started: Instant = Instant::now();
         // What the closure returns comes back in the `inner` field.
         let action: Option<top_bar::Action> = top_panel
             .show(ui, |ui| {
@@ -216,6 +263,7 @@ impl eframe::App for CopperCallApp {
                 )
             })
             .inner;
+        self.timings.note(Part::TopBar, started.elapsed());
 
         match action {
             Some(top_bar::Action::Call) => self.start_call(ui.ctx()),
@@ -229,7 +277,9 @@ impl eframe::App for CopperCallApp {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
                 // A panel claims its space first, so this goes before the request.
+                let started: Instant = Instant::now();
                 let chosen: Option<(Method, String)> = history_panel::show(left, &self.history);
+                self.timings.note(Part::History, started.elapsed());
                 // Runs only when `chosen` holds a value, and names its two parts.
                 if let Some((method, url)) = chosen {
                     self.load(method, url);
@@ -240,6 +290,7 @@ impl eframe::App for CopperCallApp {
                     bottom: style::SPACE,
                     ..egui::Margin::ZERO
                 };
+                let started: Instant = Instant::now();
                 egui::Frame::new().inner_margin(gap_below).show(left, |ui| {
                     request::show(
                         ui,
@@ -248,6 +299,13 @@ impl eframe::App for CopperCallApp {
                         &mut self.address,
                     );
                 });
+                self.timings.note(Part::Request, started.elapsed());
+
+                let started: Instant = Instant::now();
+                let performance: Performance<'_> = Performance {
+                    holdings: self.holdings(),
+                    timings: &self.timings,
+                };
                 response::show(
                     right,
                     &mut self.response_tab,
@@ -255,7 +313,11 @@ impl eframe::App for CopperCallApp {
                     &self.call_state,
                     self.reply_number,
                     &mut self.copy_button,
+                    &performance,
                 );
+                // Asked after drawing, as a click on a tab changes what was drawn.
+                let part: Part = self.response_part();
+                self.timings.note(part, started.elapsed());
             });
         });
     }

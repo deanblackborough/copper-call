@@ -1,8 +1,8 @@
-// Cuts one line of tidied JSON into tokens, so that each can have its own colour.
+// Cuts one line of JSON into tokens, so that each can have its own colour.
 // Nothing in here draws anything.
 
 // What can sit between one value and the next.
-const BETWEEN: [char; 7] = [' ', '{', '}', '[', ']', ':', ','];
+const BETWEEN: [char; 10] = [' ', '\t', '\r', '\n', '{', '}', '[', ']', ':', ','];
 
 /// What sort of thing a token is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub fn split(line: &str) -> Vec<Token<'_>> {
         let (kind, length): (Kind, usize) = match first {
             '"' => {
                 let length: usize = string_length(rest);
-                if rest[length..].starts_with(':') {
+                if rest[length..].trim_start().starts_with(':') {
                     (Kind::Key, length)
                 } else {
                     (Kind::Text, length)

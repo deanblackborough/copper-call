@@ -2,6 +2,7 @@
 // those without it are helpers for the files in here only. A part of the window
 // with helpers of its own has a folder too, such as `ui/request/`.
 pub mod history_panel;
+mod json_colour;
 pub mod request;
 pub mod response;
 pub mod style;
