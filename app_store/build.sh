@@ -17,6 +17,8 @@ minimum_macos="11.0"
 export MACOSX_DEPLOYMENT_TARGET="$minimum_macos"
 # The two kinds of Mac the app is built for: Apple silicon and Intel.
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
+# Who signs the app. `-` needs no developer account, and is good on this Mac only.
+identity="-"
 
 # The project's folder is the one above this script's.
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -129,5 +131,10 @@ plutil -insert CFBundleShortVersionString -string "$version" "$plist"
 plutil -insert CFBundleVersion -string "$version" "$plist"
 plutil -insert LSMinimumSystemVersion -string "$minimum_macos" "$plist"
 plutil -lint "$plist" > /dev/null
+
+# Signing seals the app, so that any later change to it shows, and gives it the
+# sandbox. It has to come last.
+codesign --force --sign "$identity" --entitlements "$project/app_store/entitlements.plist" "$app"
+codesign --verify --strict "$app"
 
 echo "Built for the App Store: $app"

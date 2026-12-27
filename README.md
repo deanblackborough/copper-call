@@ -54,9 +54,10 @@ Store doesn't allow. This script builds against a temporary copy of `winit` with
 app_store/build.sh
 ```
 
-The app lands in `target/app_store/Copper Call.app`, one app for both Apple silicon and Intel Macs, not yet signed or
-sandboxed. The patch is for `winit` 0.30.13, so the script stops if `Cargo.lock` has another version. `cargo run` and
-`cargo build` use the normal `winit`.
+The app lands in `target/app_store/Copper Call.app`, one app for both Apple silicon and Intel Macs. It runs in Apple's
+[sandbox](app_store/entitlements.plist), so it keeps a history of its own, and it is signed to run on this Mac only. The
+patch is for `winit` 0.30.13, so the script stops if `Cargo.lock` has another version. `cargo run` and `cargo build`
+use the normal `winit`.
 
 To build for both kinds of Mac it needs Rust's libraries for the other one. On a Mac with Apple silicon:
 

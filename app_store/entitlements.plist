@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What the app may do. `build.sh` signs it with this list. -->
+<plist version="1.0">
+<dict>
+    <!-- The sandbox, which every App Store app runs in. The app gets a data folder
+         of its own, where its history goes, and nothing else unless listed here. -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- Connecting out, to send requests. -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+</dict>
+</plist>
