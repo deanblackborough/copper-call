@@ -6,6 +6,8 @@ use std::str::Chars;
 
 use serde_json::value::RawValue;
 
+use crate::json_lines::JsonLines;
+
 const INDENT: &str = "  ";
 
 // Stop indenting here, so that a strange page can't make the text enormous.
@@ -25,7 +27,7 @@ const VERBATIM: &[&str] = &["script", "style", "pre", "textarea"];
 
 /// A tidied copy of a document, marked with the sort of document it was.
 pub enum Tidied {
-    Json(String),
+    Json(JsonLines),
     // HTML or XML.
     Markup(String),
 }
@@ -34,7 +36,8 @@ impl Tidied {
     /// Lends out the text. The `Tidied` keeps it.
     pub fn text(&self) -> &str {
         match self {
-            Tidied::Json(text) | Tidied::Markup(text) => text,
+            Tidied::Json(lines) => lines.text(),
+            Tidied::Markup(text) => text,
         }
     }
 
@@ -42,7 +45,8 @@ impl Tidied {
     /// the `String` is moved out rather than copied.
     pub fn into_text(self) -> String {
         match self {
-            Tidied::Json(text) | Tidied::Markup(text) => text,
+            Tidied::Json(lines) => lines.into_text(),
+            Tidied::Markup(text) => text,
         }
     }
 }
@@ -69,9 +73,9 @@ pub fn tidy(text: &str) -> Option<Tidied> {
     // The first character says what kind of document this is. `?` gives up with
     // `None` if there is no first character.
     match text.chars().next()? {
-        // `map` changes what is inside a `Some` and leaves `None` alone. A case's
-        // name works as a function, here from a `String` to a `Tidied`.
-        '{' | '[' => tidy_json(text).map(Tidied::Json),
+        // `map` changes what is inside a `Some` and leaves `None` alone. It takes
+        // a function, and a case's name is one too: it wraps a value in the case.
+        '{' | '[' => tidy_json(text).map(JsonLines::new).map(Tidied::Json),
         '<' => Some(Tidied::Markup(tidy_markup(text))),
         _ => None,
     }
