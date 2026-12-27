@@ -15,7 +15,14 @@ and am fleshing out the features I want.
 
 ## Features
 
-The app can make requests and show the responses.
+- GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS requests, over `http` or `https`
+- Params that stay in step with the URL
+- Request bodies as raw text or JSON, with a JSON check and formatter
+- Custom headers and a Bearer token
+- Responses as they arrived, or tidied up (JSON, HTML and XML)
+- Response and sent headers, timings, sizes and redirects
+- A history of what you have sent, which also suggests URLs as you type
+- Copy any request as a `curl` command
 
 ## What is next?
 
