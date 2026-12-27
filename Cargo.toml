@@ -4,7 +4,25 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+# The dates and times in the history. Its `serde` feature lets one be written to
+# the history file and read back.
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde"] }
+# Opens the window and runs egui, which draws everything in it.
 eframe = "0.38.1"
+# Unpacks gzipped replies.
+flate2 = "1.1.11"
+# The types for methods, headers and status codes.
 http = "1.6.0"
-ureq = { version = "3.6.0", features = ["platform-verifier"] }
+# Writes and reads the `%20`s in a URL's query.
+percent-encoding = "2.3.2"
+# Describes how a struct is written out and read back. `derive` writes that code.
+serde = { version = "1", features = ["derive"] }
+# Does the JSON, for the history file and for Tidy. `raw_value` checks that text
+# is JSON without building anything from it.
+serde_json = { version = "1", features = ["raw_value"] }
+# `default-features = false` leaves out `gzip`, so we unpack replies ourselves and
+# `ureq` keeps every header. `rustls` is the other default, so it is named again.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
+# Reads a redirect's `Location` against the address it came from. `eframe` already
+# depends on it, so it is nothing new to download.
+url = "2.5.9"

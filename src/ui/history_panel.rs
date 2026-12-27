@@ -1,17 +1,25 @@
 use eframe::egui;
-use http::StatusCode;
+use eframe::egui::scroll_area::ScrollBarVisibility;
+use eframe::egui::style::ScrollStyle;
+use http::{Method, StatusCode};
 
-use crate::history::{Entry, Outcome};
+use crate::history::{Entry, History, Outcome};
+use crate::request::url_parts;
 use crate::ui::{style, theme};
-use crate::url_parts;
 
 // How small each half of the column can be dragged.
 const SMALLEST_HISTORY: f32 = 135.0;
 const SMALLEST_REQUEST: f32 = 150.0;
 
+// Every row is this tall, which lets the list work out which ones are in view.
+const ROW_HEIGHT: f32 = 24.0;
+// How round a row's corners are.
+const ROW_CORNERS: u8 = 4;
+
 /// The history of sent requests, across the bottom of the space it is given.
-/// `&[Entry]` borrows the app's list to read it, without copying it.
-pub fn show(ui: &mut egui::Ui, entries: &[Entry]) {
+/// `&History` borrows the app's history to read it, without copying it. When a
+/// row is clicked, hands back a copy of its method and URL.
+pub fn show(ui: &mut egui::Ui, history: &History) -> Option<(Method, String)> {
     let height: f32 = ui.available_height();
 
     // A gap between the dividing line and the heading. `..` fills the other
@@ -30,14 +38,23 @@ pub fn show(ui: &mut egui::Ui, entries: &[Entry]) {
         .default_size(height / 2.0)
         .size_range(SMALLEST_HISTORY..=height - SMALLEST_REQUEST);
 
-    panel.show(ui, |ui| {
-        // Muted, like the section headings in Prune.
-        ui.weak("History");
-        draw_list(ui, entries);
-    });
+    // What the closure returns comes back in the `inner` field.
+    panel
+        .show(ui, |ui| {
+            // Muted, like the section headings in Prune.
+            ui.weak("History");
+            if let Some(problem) = history.problem() {
+                let text: egui::RichText = egui::RichText::new(problem).color(theme::WARNING);
+                ui.add(egui::Label::new(text).truncate());
+            }
+            draw_list(ui, history.entries())
+        })
+        .inner
 }
 
-fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
+fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
+    let mut clicked: Option<(Method, String)> = None;
+
     // The same box as the text areas: their background and the theme's border.
     let frame: egui::Frame = egui::Frame::new()
         .fill(ui.visuals().extreme_bg_color)
@@ -46,16 +63,26 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
         .inner_margin(egui::Margin::symmetric(12, 6));
 
     frame.show(ui, |ui| {
+        // Before the scroll area is made, because it draws its bar with the
+        // style of the `ui` around it.
+        style_scroll_bar(ui);
+        // Rows are shorter and closer together than in the rest of the app. Also
+        // set before, because `show_rows` measures with the outer `ui`.
+        ui.spacing_mut().interact_size.y = ROW_HEIGHT;
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+
         let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
             .id_salt("history")
             // Keeps the box full size, however few rows there are.
-            .auto_shrink(false);
+            .auto_shrink(false)
+            .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible);
 
-        scroll_area.show(ui, |ui| {
-            // Rows are shorter and closer together than in the rest of the app.
-            // `spacing_mut` changes this area only.
-            ui.spacing_mut().interact_size.y = 20.0;
-            ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+        // `show_rows` hands the closure the range of rows that are in view, so
+        // a long history costs no more to draw than a short one.
+        scroll_area.show_rows(ui, ROW_HEIGHT, entries.len(), |ui, in_view| {
+            // egui lets you select a label's text with the mouse, which would
+            // take the clicks meant for the row.
+            ui.style_mut().interaction.selectable_labels = false;
 
             if entries.is_empty() {
                 ui.weak("No requests yet");
@@ -63,17 +90,102 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) {
 
             // The most recently sent is at the end of the list, so `rev` walks
             // it backwards to show the newest first.
-            for entry in entries.iter().rev() {
-                draw_entry(ui, entry);
+            for entry in entries.iter().rev().skip(in_view.start).take(in_view.len()) {
+                if draw_entry(ui, entry) {
+                    // A closure can change a variable from around it, with no
+                    // need for anything like PHP's `use (&$clicked)`. The list
+                    // is only borrowed, so `clone` makes copies to hand back.
+                    clicked = Some((entry.method.clone(), entry.url.clone()));
+                }
             }
         });
     });
+
+    clicked
 }
 
-fn draw_entry(ui: &mut egui::Ui, entry: &Entry) {
+/// Changes how the scroll bar looks in this `ui` and the ones inside it.
+fn style_scroll_bar(ui: &mut egui::Ui) {
+    // egui's usual bar floats over the content and is hidden until the mouse is
+    // near. A "solid" one has a strip of its own.
+    ui.spacing_mut().scroll = ScrollStyle::solid();
+
+    // The handle takes its colour from a widget's fill. The buttons' fill barely
+    // shows on this box, so use lighter Prune colours: at rest, then hovered.
+    ui.visuals_mut().widgets.inactive.bg_fill = theme::BORDER;
+    ui.visuals_mut().widgets.hovered.bg_fill = theme::ACCENT;
+}
+
+/// Draws one row, and answers whether it was clicked.
+fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> bool {
+    // A `ui` that notices clicks anywhere inside it, not only on its text.
+    let clickable: egui::UiBuilder = egui::UiBuilder::new().sense(egui::Sense::click());
+
+    let row: egui::InnerResponse<()> = ui.scope_builder(clickable, |ui| {
+        // egui knows this from the frame before, so it can be asked before the
+        // row is drawn.
+        let background: egui::Color32 = if ui.response().hovered() {
+            // The buttons' hover colour.
+            ui.visuals().widgets.hovered.weak_bg_fill
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+
+        let frame: egui::Frame = egui::Frame::new()
+            .fill(background)
+            .corner_radius(ROW_CORNERS)
+            .inner_margin(egui::Margin::symmetric(4, 0));
+
+        frame.show(ui, |ui| draw_columns(ui, entry));
+    });
+
+    // Tab and the arrow keys move the keyboard from row to row.
+    if row.response.has_focus() {
+        draw_outline(ui, row.response.rect);
+    }
+    // The list follows the keyboard, with a row to spare above and below: only
+    // rows near view are drawn, and the keyboard cannot move to one that isn't.
+    // Only as it arrives, so that the mouse wheel can still scroll away.
+    if keyboard_just_arrived(ui, &row.response) {
+        let with_neighbours: egui::Rect = row.response.rect.expand2(egui::vec2(0.0, ROW_HEIGHT));
+        ui.scroll_to_rect(with_neighbours, None);
+    }
+
+    row.response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// True for the first redraw in which this row has the keyboard, however it got
+/// there. egui's own `gained_focus` misses a move made with the arrow keys.
+fn keyboard_just_arrived(ui: &egui::Ui, row: &egui::Response) -> bool {
+    let has_it: bool = row.has_focus();
+    // egui can keep a value for us from one redraw to the next, filed under an
+    // id. This one is made from the row's own.
+    let id: egui::Id = row.id.with("had the keyboard");
+    let had_it: bool = ui.data(|data| data.get_temp(id)).unwrap_or(false);
+    ui.data_mut(|data| data.insert_temp(id, has_it));
+
+    has_it && !had_it
+}
+
+/// Marks the row that Enter would load.
+fn draw_outline(ui: &egui::Ui, row: egui::Rect) {
+    // Painted over the row rather than given to its frame, which would make it
+    // taller, and `show_rows` counts on every row being `ROW_HEIGHT`.
+    ui.painter().rect_stroke(
+        row,
+        ROW_CORNERS,
+        // The border the buttons and dropdowns get when they have the keyboard.
+        ui.visuals().widgets.active.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+}
+
+fn draw_columns(ui: &mut egui::Ui, entry: &Entry) {
     ui.horizontal(|ui| {
         // The method gets a fixed width, so the URLs line up.
-        let method_size: egui::Vec2 = egui::vec2(60.0, ui.spacing().interact_size.y);
+        let method_size: egui::Vec2 = egui::vec2(72.0, ui.spacing().interact_size.y);
         let left_to_right: egui::Layout = egui::Layout::left_to_right(egui::Align::Center);
         ui.allocate_ui_with_layout(method_size, left_to_right, |ui| {
             ui.set_min_width(method_size.x);
@@ -114,11 +226,11 @@ fn draw_badge(ui: &mut egui::Ui, outcome: Outcome) {
 
     frame.show(ui, |ui| {
         // The same size for "…" as for "404", so the badges line up.
-        let size: egui::Vec2 = egui::vec2(34.0, 18.0);
+        let size: egui::Vec2 = egui::vec2(38.0, 20.0);
         let centred: egui::Layout =
             egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
         ui.allocate_ui_with_layout(size, centred, |ui| {
-            ui.label(egui::RichText::new(text).size(11.0).color(colour));
+            ui.label(egui::RichText::new(text).size(13.0).color(colour));
         });
     });
 }

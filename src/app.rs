@@ -1,14 +1,24 @@
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
 use eframe::egui;
-use http::Method;
+use http::{HeaderMap, Method, header};
 
-// `crate` means the top of this project, so this is `src/ui/` from anywhere.
-use crate::client::{CallState, Client};
-use crate::history::{History, Outcome};
+// `crate` means the top of this project, so `crate::ui` is `src/ui/` whichever
+// file you are in.
+use crate::history::{self, History, Outcome};
+use crate::request::url_parts::{self, Scheme};
+use crate::request::{auth, curl, header_rows};
+use crate::sending::client::{self, CallState, Client, Reply};
+use crate::ui::top_bar::url_suggestions;
 use crate::ui::{history_panel, request, response, style, top_bar};
-use crate::url_parts::{self, Scheme};
 
-// `Default` builds the struct from each field's own default value: empty text,
-// `GET` for a `Method` and `Https` for a `Scheme`.
+// How long the Copy curl button says "Copied".
+const COPIED_FOR: Duration = Duration::from_secs(2);
+
+// A `struct` holds data, and an `impl` block gives it functions. PHP puts both in
+// a class. `Default` builds the struct from each field's own default value: empty
+// text, `GET` for a `Method` and `Https` for a `Scheme`.
 #[derive(Default)]
 pub struct CopperCallApp {
     method: Method,
@@ -16,17 +26,105 @@ pub struct CopperCallApp {
     // The URL without its scheme.
     // `String` is text we own and can change. `&str` is only a view of text.
     address: String,
-    request_body: String,
+    request_form: request::Form,
     request_tab: request::Tab,
     client: Client,
     call_state: CallState,
     response_tab: response::Tab,
     response_format: response::Format,
     history: History,
+    // When a `curl` command was last copied. An `Option` is either `Some` with a
+    // value, or `None`. Rust has no `null`.
+    copied_at: Option<Instant>,
+    // The past URLs offered under the address field.
+    suggestions: url_suggestions::Suggestions,
 }
 
 impl CopperCallApp {
+    /// The app as it starts: empty, apart from the history kept from last time.
+    ///
+    /// `::` reaches something belonging to a type or a module, so this is called
+    /// as `CopperCallApp::new()`. It is like PHP's static `::`.
+    pub fn new() -> CopperCallApp {
+        let history: History = match history::file::default_path() {
+            Some(path) => History::kept_in(path),
+            // No home folder to keep it in.
+            None => History::default(),
+        };
+
+        CopperCallApp {
+            history,
+            ..CopperCallApp::default()
+        }
+    }
+
+    /// The headers from the Headers and Auth tabs, or what is wrong with one.
+    fn typed_headers(&self) -> Result<HeaderMap, String> {
+        // `?` passes an `Err` straight back to whoever called us.
+        let mut headers: HeaderMap = header_rows::to_header_map(&self.request_form.headers)?;
+        if let Some(value) = auth::bearer_header(&self.request_form.token)? {
+            // `or_insert` leaves an `authorization` from the Headers tab alone.
+            headers.entry(header::AUTHORIZATION).or_insert(value);
+        }
+
+        // A function's last line, with no `;`, is what it returns.
+        Ok(headers)
+    }
+
+    /// How the Copy curl button should look just now.
+    fn curl_button(&self, context: &egui::Context) -> top_bar::CurlButton {
+        // `checked_sub` gives `None` once more time than that has passed.
+        if let Some(copied_at) = self.copied_at
+            && let Some(time_left) = COPIED_FOR.checked_sub(copied_at.elapsed())
+        {
+            // egui only redraws when something happens, or when asked. Asking on
+            // every redraw while the label is up means the change back isn't
+            // missed.
+            context.request_repaint_after(time_left);
+            return top_bar::CurlButton::Copied;
+        }
+        if self.address.trim().is_empty() {
+            return top_bar::CurlButton::Blocked("Type a URL first".to_string());
+        }
+
+        match self.typed_headers() {
+            Ok(_) => top_bar::CurlButton::Ready,
+            Err(problem) => top_bar::CurlButton::Blocked(problem),
+        }
+    }
+
+    /// Puts the request on the clipboard as a `curl` command. Nothing is sent.
+    fn copy_curl(&mut self, context: &egui::Context) {
+        // The button is greyed out when this would fail.
+        let Ok(typed_headers) = self.typed_headers() else {
+            return;
+        };
+        let form: &request::Form = &self.request_form;
+        let command: String = curl::command(
+            &self.method,
+            &url_parts::full_url(self.scheme, &self.address),
+            &client::headers_to_send(form.format, &form.body, typed_headers),
+            &form.body,
+            form.token_in_curl,
+        );
+
+        context.copy_text(command);
+        self.copied_at = Some(Instant::now());
+        // The button has been drawn for this redraw, so ask for another.
+        context.request_repaint();
+    }
+
     fn start_call(&mut self, context: &egui::Context) {
+        // Checked before anything else, so a mistake in a header sends nothing,
+        // rather than a request without it.
+        let typed_headers: HeaderMap = match self.typed_headers() {
+            Ok(headers) => headers,
+            Err(problem) => {
+                self.call_state = CallState::Failed(problem);
+                return;
+            }
+        };
+
         // egui only redraws when something happens, so the other thread has to
         // ask for a redraw when the reply is in.
         let context: egui::Context = context.clone();
@@ -41,13 +139,25 @@ impl CopperCallApp {
             self.history.record(self.method.clone(), url.clone());
         }
 
-        let receiver = self.client.send_in_background(
+        // Our end of the channel that the reply will come back on.
+        let receiver: Receiver<Result<Reply, ureq::Error>> = self.client.send_in_background(
             self.method.clone(),
             url,
-            self.request_body.clone(),
+            self.request_form.body.clone(),
+            self.request_form.format,
+            typed_headers,
             wake_window,
         );
         self.call_state = CallState::Waiting(receiver);
+    }
+
+    /// Puts a method and URL from the history into the top bar. Nothing is sent.
+    fn load(&mut self, method: Method, url: String) {
+        self.method = method;
+        self.address = url;
+        // Moves the `https://` or `http://` out of the text and into the
+        // dropdown, the same as when you paste a whole URL.
+        url_parts::take_scheme(&mut self.address, &mut self.scheme);
     }
 }
 
@@ -56,7 +166,10 @@ impl eframe::App for CopperCallApp {
     /// eframe calls this before each redraw. It is the place for work that is
     /// not drawing.
     fn logic(&mut self, _context: &egui::Context, _frame: &mut eframe::Frame) {
-        self.call_state.check_for_reply();
+        // Each new reply picks the view that suits it. You can still click another.
+        if let Some(reply) = self.call_state.check_for_reply() {
+            self.response_format = response::Format::suiting(&reply.reply_headers);
+        }
 
         // Once the call has ended, the history notes how. On later frames there
         // is nothing left waiting, so this changes nothing.
@@ -79,21 +192,30 @@ impl eframe::App for CopperCallApp {
         // One call at a time. `matches!` is true while we are in that case.
         let can_call: bool = !matches!(self.call_state, CallState::Waiting(_));
 
+        let buttons: top_bar::Buttons = top_bar::Buttons {
+            can_call,
+            curl: self.curl_button(ui.ctx()),
+        };
+
         // What the closure returns comes back in the `inner` field.
-        let call_clicked: bool = top_panel
+        let action: Option<top_bar::Action> = top_panel
             .show(ui, |ui| {
                 top_bar::show(
                     ui,
                     &mut self.method,
                     &mut self.scheme,
                     &mut self.address,
-                    can_call,
+                    &buttons,
+                    &self.history,
+                    &mut self.suggestions,
                 )
             })
             .inner;
 
-        if call_clicked {
-            self.start_call(ui.ctx());
+        match action {
+            Some(top_bar::Action::Call) => self.start_call(ui.ctx()),
+            Some(top_bar::Action::CopyCurl) => self.copy_curl(ui.ctx()),
+            None => {}
         }
 
         let central_panel: egui::CentralPanel =
@@ -102,7 +224,11 @@ impl eframe::App for CopperCallApp {
             // Splits the space into two equal columns, and names each one.
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
                 // A panel claims its space first, so this goes before the request.
-                history_panel::show(left, self.history.entries());
+                let chosen: Option<(Method, String)> = history_panel::show(left, &self.history);
+                // Runs only when `chosen` holds a value, and names its two parts.
+                if let Some((method, url)) = chosen {
+                    self.load(method, url);
+                }
 
                 // The margin keeps the request clear of the line below it.
                 let gap_below: egui::Margin = egui::Margin {
@@ -110,7 +236,12 @@ impl eframe::App for CopperCallApp {
                     ..egui::Margin::ZERO
                 };
                 egui::Frame::new().inner_margin(gap_below).show(left, |ui| {
-                    request::show(ui, &mut self.request_tab, &mut self.request_body);
+                    request::show(
+                        ui,
+                        &mut self.request_tab,
+                        &mut self.request_form,
+                        &mut self.address,
+                    );
                 });
                 response::show(
                     right,

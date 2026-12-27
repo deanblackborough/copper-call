@@ -1,0 +1,192 @@
+// Joins and splits the parts of a URL typed in the top row: its scheme, and the
+// params in its query. Nothing in here draws anything.
+
+use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
+
+// What would be read wrongly if left as it is in a query. `CONTROLS` is the
+// invisible characters, and anything outside ASCII is encoded as well.
+const ENCODED: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'&')
+    .add(b'+')
+    .add(b'<')
+    .add(b'=')
+    .add(b'>');
+
+/// The start of a URL, chosen from the dropdown.
+// `derive` writes the code for common abilities. `Debug` prints a value for
+// programmers, `PartialEq` and `Eq` allow `==`, and `Default` gives a starting
+// value. `Copy` means assigning a `Scheme` copies it, like a number. `Method`
+// can't do that, which is why the top bar has to `clone` one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scheme {
+    #[default]
+    Https,
+    Http,
+}
+
+impl Scheme {
+    /// What goes in front of the address.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Scheme::Https => "https://",
+            Scheme::Http => "http://",
+        }
+    }
+}
+
+/// Puts the two halves together, ready to send.
+pub fn full_url(scheme: Scheme, address: &str) -> String {
+    // `format!` builds a new `String`. A name ending in `!` is a "macro", which
+    // writes code for us while compiling. `trim` leaves out spaces at both ends.
+    format!("{}{}", scheme.prefix(), address.trim())
+}
+
+/// A URL with `https://` taken off the front, to save room where it is shown.
+/// `http://` is left on, so the unusual one stands out.
+pub fn without_https(url: &str) -> &str {
+    // `strip_prefix` gives `None` if the text doesn't start that way, and then
+    // `unwrap_or` hands back the whole URL.
+    url.strip_prefix(Scheme::Https.prefix()).unwrap_or(url)
+}
+
+/// A URL with any `user:password@` taken out, for where it is going to be kept.
+pub fn without_login(url: &str) -> String {
+    // `to_string` makes our own copy of the text, to hand back unchanged.
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    // The server's name ends where the path, query or fragment starts. An `@`
+    // after that, as in `?email=a@b.com`, is not a login.
+    let server_end: usize = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (server, after): (&str, &str) = rest.split_at(server_end);
+
+    // `rsplit_once` cuts at the last `@`, as a password may have one of its own.
+    match server.rsplit_once('@') {
+        Some((_login, server)) => format!("{scheme}://{server}{after}"),
+        None => url.to_string(),
+    }
+}
+
+/// If `address` starts with `https://` or `http://`, removes that and selects it
+/// in `scheme` instead, so it is never written twice.
+pub fn take_scheme(address: &mut String, scheme: &mut Scheme) {
+    // `split_once` gives the text either side of the first "://", or `None` if
+    // there isn't one. `let ... else` leaves the function in that case.
+    let Some((name, rest)) = address.trim_start().split_once("://") else {
+        return;
+    };
+
+    let found_scheme: Scheme = match name.to_ascii_lowercase().as_str() {
+        "https" => Scheme::Https,
+        "http" => Scheme::Http,
+        // `_` is every other value, like `default` in a PHP `switch`.
+        _ => return,
+    };
+
+    // `rest` is a view into `address`, so it is copied before `address` changes.
+    *address = rest.to_owned();
+    *scheme = found_scheme;
+}
+
+/// One `name=value` from a URL's query, as plain text.
+#[derive(Debug, Default)]
+pub struct Param {
+    pub name: String,
+    pub value: String,
+}
+
+impl Param {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_empty() && self.value.is_empty()
+    }
+}
+
+/// The params in the address, in order.
+pub fn params(address: &str) -> Vec<Param> {
+    // `iter`, `map` and `collect` together are like PHP's `array_map`.
+    segments(address)
+        .iter()
+        .map(|segment| {
+            // With no `=`, it is all name.
+            let (name, value): (&str, &str) = segment.split_once('=').unwrap_or((segment, ""));
+            Param {
+                name: decode(name),
+                value: decode(value),
+            }
+        })
+        .collect()
+}
+
+/// Writes one param into the address, leaving the others exactly as they were.
+/// An `index` one past the last adds it.
+pub fn set_param(address: &mut String, index: usize, param: &Param) {
+    let segment: String = if param.value.is_empty() {
+        encode(&param.name)
+    } else {
+        format!("{}={}", encode(&param.name), encode(&param.value))
+    };
+
+    let mut segments: Vec<String> = segments(address);
+    // `get_mut` gives `None` when there is no such item. `segments[index]` would
+    // "panic" instead, which is Rust stopping with an error.
+    match segments.get_mut(index) {
+        Some(existing) => *existing = segment,
+        None => segments.push(segment),
+    }
+    write_query(address, &segments);
+}
+
+pub fn remove_param(address: &mut String, index: usize) {
+    let mut segments: Vec<String> = segments(address);
+    if index < segments.len() {
+        segments.remove(index);
+        write_query(address, &segments);
+    }
+}
+
+/// Cuts the address into what comes before the query, the query if there is a
+/// `?`, and the `#fragment`, which may be empty.
+fn split_query(address: &str) -> (&str, Option<&str>, &str) {
+    // A space at either end would be in the middle once a param was added.
+    let address: &str = address.trim();
+
+    // The fragment starts at the first `#`, and may have a `?` of its own.
+    let fragment_start: usize = address.find('#').unwrap_or(address.len());
+    let (before_fragment, fragment): (&str, &str) = address.split_at(fragment_start);
+
+    match before_fragment.split_once('?') {
+        Some((base, query)) => (base, Some(query), fragment),
+        None => (before_fragment, None, fragment),
+    }
+}
+
+/// Each `name=value` in the query, still encoded.
+fn segments(address: &str) -> Vec<String> {
+    match split_query(address) {
+        (_, Some(query), _) if !query.is_empty() => query.split('&').map(str::to_owned).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn write_query(address: &mut String, segments: &[String]) {
+    let (base, _, fragment): (&str, Option<&str>, &str) = split_query(address);
+    let query: String = segments.join("&");
+    // No params, no `?`.
+    let question_mark: &str = if query.is_empty() { "" } else { "?" };
+
+    *address = format!("{base}{question_mark}{query}{fragment}");
+}
+
+fn encode(text: &str) -> String {
+    utf8_percent_encode(text, ENCODED).to_string()
+}
+
+fn decode(text: &str) -> String {
+    // In a query a `+` means a space, which is how PHP reads it.
+    let spaced: String = text.replace('+', " ");
+    percent_decode_str(&spaced).decode_utf8_lossy().into_owned()
+}

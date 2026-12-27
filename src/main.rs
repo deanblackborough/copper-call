@@ -1,10 +1,12 @@
 // `mod` adds a file to the program. Unlike PHP's autoloading, a file is not
-// compiled until something declares it.
+// compiled until something declares it. A module can have parts of its own, kept
+// in a folder with its name, as `request.rs` and `request/` are.
 mod app;
-mod client;
 mod history;
+mod request;
+mod sending;
+mod tidy;
 mod ui;
-mod url_parts;
 
 use app::CopperCallApp;
 use eframe::egui;
@@ -12,10 +14,11 @@ use eframe::egui;
 fn main() -> eframe::Result<()> {
     let app_name: &str = "Copper Call";
 
-    // The window can't be dragged smaller than this. Any narrower and the
-    // response tabs run into the Raw / JSON choice.
-    let viewport: egui::ViewportBuilder =
-        egui::ViewportBuilder::default().with_min_inner_size([750.0, 400.0]);
+    // The window can't be dragged smaller than the second size. Any narrower and
+    // the response tabs run into the Raw / Tidy / JSON choice.
+    let viewport: egui::ViewportBuilder = egui::ViewportBuilder::default()
+        .with_inner_size([1200.0, 750.0])
+        .with_min_inner_size([940.0, 400.0]);
     let native_options: eframe::NativeOptions = eframe::NativeOptions {
         viewport,
         // `..` fills every field not named here with its default value.
@@ -37,7 +40,7 @@ fn create_app(
 ) -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
     ui::style::apply(&creation_context.egui_ctx);
 
-    let app: CopperCallApp = CopperCallApp::default();
+    let app: CopperCallApp = CopperCallApp::new();
 
     // `Ok` means "this worked". `Box::new` moves the app to the heap, where
     // eframe can hold it as "any type that is an `eframe::App`" (`dyn`).

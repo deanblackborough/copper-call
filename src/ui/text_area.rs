@@ -5,7 +5,8 @@ pub fn show(
     ui: &mut egui::Ui,
     id: &str,
     hint: &'static str,
-    // Accepts any type with the `TextBuffer` trait, so one function serves both
+    // A "trait" is much like a PHP interface. `dyn` accepts any type that has
+    // this one, found out while the program runs, so one function serves both
     // editable and read-only text.
     text: &mut dyn egui::TextBuffer,
 ) {

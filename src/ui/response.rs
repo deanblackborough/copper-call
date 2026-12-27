@@ -1,10 +1,14 @@
-use eframe::egui;
+// Only the response uses this, so it is in `src/ui/response/`.
+mod reply_text;
 
-use crate::client::CallState;
+use eframe::egui;
+use http::{HeaderMap, header};
+
+use crate::sending::client::{CallState, Content, Reply};
 use crate::ui::{tabs, text_area};
 
-/// The tabs above the response. The app keeps which one is selected, because
-/// egui draws everything afresh each time and remembers nothing of ours.
+/// The tabs above the response. egui draws everything afresh each time, so which
+/// one is selected is ours to remember, and the app does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -13,12 +17,46 @@ pub enum Tab {
     Details,
 }
 
-/// How the response body is to be shown. Choosing one does nothing yet.
+/// How the response body is to be shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Format {
+    // Exactly what the server wrote.
     Raw,
+    // With line breaks and indents.
+    Tidy,
+    // The same as `Tidy` until it gets a view of its own.
     #[default]
     Json,
+}
+
+impl Format {
+    /// The view that suits a reply, going by its `Content-Type`.
+    pub fn suiting(headers: &HeaderMap) -> Format {
+        let content_type: &str = headers
+            .get(header::CONTENT_TYPE)
+            // `and_then` runs only if there is a header, and may itself give
+            // `None`, here when the value isn't plain text.
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+
+        // `text/html; charset=utf-8` is of the kind `text/html`.
+        let kind: String = content_type
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+
+        // A `+json` or `+xml` ending marks a special sort of JSON or XML, such
+        // as `application/problem+json`.
+        if kind.ends_with("/json") || kind.ends_with("+json") {
+            Format::Json
+        } else if kind == "text/html" || kind.ends_with("/xml") || kind.ends_with("+xml") {
+            Format::Tidy
+        } else {
+            Format::Raw
+        }
+    }
 }
 
 pub fn show(
@@ -33,7 +71,10 @@ pub fn show(
     let (status, body): (String, &str) = match call_state {
         CallState::NotSent => (String::new(), ""),
         CallState::Waiting(_) => (String::from("Waiting for a reply…"), ""),
-        CallState::Replied(reply) => (reply.status.to_string(), &reply.body),
+        CallState::Replied(reply) => (
+            reply.status.to_string(),
+            body_text(&reply.content, *selected_format),
+        ),
         CallState::Failed(message) => (String::from("Request failed"), message),
     };
 
@@ -49,8 +90,9 @@ pub fn show(
         let top_down: egui::Layout = egui::Layout::top_down(egui::Align::Min);
         ui.with_layout(top_down, |ui| match selected_tab {
             Tab::Body => draw_body(ui, body),
-            // Nothing to show in these yet. `|` means "or".
-            Tab::Headers | Tab::Details => {}
+            // The last argument is a function, handed over without calling it.
+            Tab::Headers => draw_reply_text(ui, call_state, "headers", reply_text::headers),
+            Tab::Details => draw_reply_text(ui, call_state, "details", reply_text::details),
         });
     });
 }
@@ -77,6 +119,7 @@ fn draw_format_choice(ui: &mut egui::Ui, selected_format: &mut Format) {
         // Each is filled in while `selected_format` equals its value, and
         // clicking it stores that value.
         ui.radio_value(selected_format, Format::Json, "JSON");
+        ui.radio_value(selected_format, Format::Tidy, "Tidy");
         ui.radio_value(selected_format, Format::Raw, "Raw");
     });
 }
@@ -105,8 +148,41 @@ fn draw_status_bar(ui: &mut egui::Ui, status: &str) {
 }
 
 fn draw_body(ui: &mut egui::Ui, body: &str) {
-    // A `&str` cannot be changed, so this area is read-only. Its text can still
-    // be selected and copied.
+    // egui asks for a `&mut` to something holding text. The text behind a `&str`
+    // can't be changed, so given one, egui makes the area read-only. The text
+    // can still be selected and copied.
     let mut read_only_body: &str = body;
     text_area::show(ui, "response", "", &mut read_only_body);
+}
+
+fn body_text(content: &Content, format: Format) -> &str {
+    match content {
+        // `..` ignores the other fields.
+        Content::Read { text, tidied, .. } => match format {
+            Format::Raw => text,
+            // `as_deref` looks inside the `Option<String>` as an `Option<&str>`.
+            // With nothing tidied, the text is shown as it is.
+            Format::Tidy | Format::Json => tidied.as_deref().unwrap_or(text),
+        },
+        Content::TooLarge => "The reply is larger than 10 MB, so it isn't shown.",
+    }
+}
+
+/// The Headers and Details tabs: text made from the reply by `describe`.
+fn draw_reply_text(
+    ui: &mut egui::Ui,
+    call_state: &CallState,
+    id: &str,
+    // `fn(&Reply) -> String` is the type of any function shaped like that.
+    describe: fn(&Reply) -> String,
+) {
+    // Empty until there is a reply.
+    let text: String = if let CallState::Replied(reply) = call_state {
+        describe(reply)
+    } else {
+        String::new()
+    };
+
+    let mut read_only_text: &str = &text;
+    text_area::show(ui, id, "", &mut read_only_text);
 }
