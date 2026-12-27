@@ -15,6 +15,8 @@ winit_version="0.30.13"
 # same number goes into `Info.plist`.
 minimum_macos="11.0"
 export MACOSX_DEPLOYMENT_TARGET="$minimum_macos"
+# The two kinds of Mac the app is built for: Apple silicon and Intel.
+targets=(aarch64-apple-darwin x86_64-apple-darwin)
 
 # The project's folder is the one above this script's.
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,7 +24,8 @@ patch_file="$project/app_store/winit-$winit_version.patch"
 # Everything made here goes under `target`, which git ignores.
 work="$project/target/app_store"
 winit_copy="$work/winit"
-binary="$work/build/release/copper-call"
+# The one program made from both builds.
+binary="$work/copper-call"
 app="$work/Copper Call.app"
 
 fail() {
@@ -59,25 +62,40 @@ patch -d "$winit_copy" -p1 -F0 < "$patch_file"
 cp Cargo.lock "$work/Cargo.lock.before"
 trap 'cp "$work/Cargo.lock.before" "$project/Cargo.lock"' EXIT
 
+# What to ask Cargo for, and where each build will leave its program.
+target_flags=()
+slices=()
+for target in "${targets[@]}"; do
+    target_flags+=(--target "$target")
+    slices+=("$work/build/$target/release/copper-call")
+done
+
 # `--config` swaps the copy in for this one build. It has its own target folder,
 # so an everyday build can't replace the result with an unpatched one.
-cargo build --release --target-dir "$work/build" \
+cargo build --release --target-dir "$work/build" "${target_flags[@]}" \
     --config "patch.crates-io.winit.path='$winit_copy'"
 
-# Cargo only warns if it ends up not using the copy, so look at what was built:
-# the functions it borrows from macOS, and the text that names the methods it calls.
-imported="$(nm -u "$binary")"
-texts="$(otool -v -s __TEXT __cstring "$binary" | awk 'NF == 2 { print $2 }')"
-if [[ -z "$imported" || -z "$texts" ]]; then
-    fail "couldn't read the app to check it"
-fi
-# `|| true` because `grep` counts finding nothing, the good result, as a failure.
-private_functions="$(grep -E '^_(CGS|SLS)[A-Z]' <<< "$imported" || true)"
-hidden_methods="$(grep -E '^_[a-z][A-Za-z0-9]*[A-Z]|^busyButClickableCursor$' <<< "$texts" || true)"
-if [[ -n "$private_functions$hidden_methods" ]]; then
-    printf '%s\n' "$private_functions" "$hidden_methods" >&2
-    fail "the app still names the private Apple calls above"
-fi
+# Cargo only warns if it ends up not using the copy, so look at what was built,
+# for each kind of Mac: the functions it borrows from macOS, and the text that
+# names the methods it calls.
+for slice in "${slices[@]}"; do
+    imported="$(nm -u "$slice")"
+    texts="$(otool -v -s __TEXT __cstring "$slice" | awk 'NF == 2 { print $2 }')"
+    if [[ -z "$imported" || -z "$texts" ]]; then
+        fail "couldn't read $slice to check it"
+    fi
+    # `|| true` because `grep` counts finding nothing, the good result, as a failure.
+    private_functions="$(grep -E '^_(CGS|SLS)[A-Z]' <<< "$imported" || true)"
+    hidden_methods="$(grep -E '^_[a-z][A-Za-z0-9]*[A-Z]|^busyButClickableCursor$' <<< "$texts" || true)"
+    if [[ -n "$private_functions$hidden_methods" ]]; then
+        printf '%s\n' "$private_functions" "$hidden_methods" >&2
+        fail "$slice still names the private Apple calls above"
+    fi
+done
+
+# `lipo` puts the two into one file, a "universal binary", from which each Mac
+# runs the half made for it.
+lipo -create -output "$binary" "${slices[@]}"
 
 # The icon, in the form a Mac app wants it: one PNG for each size, and each again
 # with twice the pixels for sharp screens, packed into a single `.icns`.
