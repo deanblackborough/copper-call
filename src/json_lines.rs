@@ -5,25 +5,42 @@
 // Lives in `src/json_lines/`. `pub` lets the view reach it.
 pub mod tokens;
 
+// The most of one line that is shown, in characters.
+const LONGEST_SHOWN: usize = 2_000;
+
 pub struct JsonLines {
     text: String,
     // Where each line starts, counted in bytes from the start of `text`.
     starts: Vec<usize>,
+    // How many characters the widest line takes up, as shown.
+    widest: usize,
 }
 
 impl JsonLines {
-    /// Reads through `text` once, noting the line starts. The `String` is moved
-    /// in, not copied.
+    /// Reads through `text` once, noting where each line starts and how wide the
+    /// widest is. The `String` is moved in, not copied.
     pub fn new(text: String) -> JsonLines {
-        let mut starts: Vec<usize> = vec![0];
-        // `match_indices` gives each match with its position. `_` ignores the
-        // match itself, which is always the line break.
-        for (line_break, _) in text.match_indices('\n') {
-            // The next line starts just past the break, which is one byte long.
-            starts.push(line_break + 1);
+        let mut starts: Vec<usize> = Vec::new();
+        let mut widest: usize = 0;
+        let mut start: usize = 0;
+
+        // `split` hands out each line in turn, without its line break.
+        for line in text.split('\n') {
+            starts.push(start);
+            widest = widest.max(shown_width(line));
+            // The next line is past this one and its break, which is one byte.
+            start += line.len() + 1;
         }
 
-        JsonLines { text, starts }
+        JsonLines {
+            text,
+            starts,
+            widest,
+        }
+    }
+
+    pub fn widest(&self) -> usize {
+        self.widest
     }
 
     pub fn text(&self) -> &str {
@@ -55,4 +72,38 @@ impl JsonLines {
 
         Some(&self.text[start..end])
     }
+}
+
+/// The part of `line` that is shown, and how many characters that leaves out.
+pub fn cut(line: &str) -> (&str, usize) {
+    // A `&str` is measured in bytes, and `é` takes two, so `&line[..2000]` could
+    // land inside a character and crash. `char_indices` says where each one
+    // starts, and `nth` counts from 0, so this is the first one past the limit.
+    match line.char_indices().nth(LONGEST_SHOWN) {
+        Some((end, _)) => (&line[..end], line[end..].chars().count()),
+        None => (line, 0),
+    }
+}
+
+/// What follows a line that was cut.
+pub fn note(left_out: usize) -> String {
+    let noun: &str = if left_out == 1 {
+        "character"
+    } else {
+        "characters"
+    };
+
+    format!(" … {left_out} more {noun}")
+}
+
+/// How many characters `line` takes up on screen, any note included.
+fn shown_width(line: &str) -> usize {
+    let (shown, left_out): (&str, usize) = cut(line);
+    let note_width: usize = if left_out > 0 {
+        note(left_out).chars().count()
+    } else {
+        0
+    };
+
+    shown.chars().count() + note_width
 }
