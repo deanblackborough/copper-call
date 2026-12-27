@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Copper Call as it has to be for the Mac App Store. An everyday
+# Builds `Copper Call.app` as it has to be for the Mac App Store. An everyday
 # `cargo build` is not affected.
 #
 # `winit`, the crate under `eframe` that talks to the system's windows, calls some
@@ -11,6 +11,10 @@ set -euo pipefail
 
 # The version the patch was made for.
 winit_version="0.30.13"
+# The oldest macOS the app runs on. The compilers read the exported one, and the
+# same number goes into `Info.plist`.
+minimum_macos="11.0"
+export MACOSX_DEPLOYMENT_TARGET="$minimum_macos"
 
 # The project's folder is the one above this script's.
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,6 +23,7 @@ patch_file="$project/app_store/winit-$winit_version.patch"
 work="$project/target/app_store"
 winit_copy="$work/winit"
 binary="$work/build/release/copper-call"
+app="$work/Copper Call.app"
 
 fail() {
     echo "error: $1" >&2
@@ -31,6 +36,9 @@ locked_version="$(awk '$0 == "name = \"winit\"" { getline; gsub(/version = |"/, 
 if [[ "$locked_version" != "$winit_version" ]]; then
     fail "Cargo.lock has winit $locked_version, but the patch is for $winit_version"
 fi
+
+# From `Cargo.toml`: `cargo pkgid` ends with the version, after a `#` or an `@`.
+version="$(cargo pkgid | sed 's/.*[#@]//')"
 
 # The licences the About window shows must be those of what is about to be built.
 mkdir -p "$work"
@@ -87,5 +95,21 @@ for size in 16 32 128 256 512; do
 done
 iconutil --convert icns --output "$icon" "$iconset"
 
-echo "Built for the App Store: $binary"
-echo "Its icon: $icon"
+# A Mac app is a folder whose name ends in `.app`, laid out as macOS expects:
+#   Contents/Info.plist   what the app is: its name, version and so on
+#   Contents/MacOS/       the program
+#   Contents/Resources/   other files it needs, here the icon
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+# The menu bar takes the app's name from the name of this file.
+cp "$binary" "$app/Contents/MacOS/Copper Call"
+cp "$icon" "$app/Contents/Resources/"
+plist="$app/Contents/Info.plist"
+cp "$project/app_store/Info.plist" "$plist"
+plutil -insert CFBundleShortVersionString -string "$version" "$plist"
+# The build number, which has to go up with each upload to Apple.
+plutil -insert CFBundleVersion -string "$version" "$plist"
+plutil -insert LSMinimumSystemVersion -string "$minimum_macos" "$plist"
+plutil -lint "$plist" > /dev/null
+
+echo "Built for the App Store: $app"

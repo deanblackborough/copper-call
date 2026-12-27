@@ -54,9 +54,9 @@ Store doesn't allow. This script builds against a temporary copy of `winit` with
 app_store/build.sh
 ```
 
-The program lands in `target/app_store/build/release/` and its icon in `target/app_store/AppIcon.icns`, not yet packaged
-together as an app. The patch is for `winit` 0.30.13, so
-the script stops if `Cargo.lock` has another version. `cargo run` and `cargo build` use the normal `winit`.
+The app lands in `target/app_store/Copper Call.app`, so far for Apple silicon only and not yet signed or sandboxed. The
+patch is for `winit` 0.30.13, so the script stops if `Cargo.lock` has another version. `cargo run` and `cargo build`
+use the normal `winit`.
 
 It also needs [cargo-about](https://github.com/EmbarkStudios/cargo-about), which collects the licences shown in the
 app's About window:
