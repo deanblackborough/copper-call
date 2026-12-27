@@ -117,7 +117,7 @@ fn draw_format_button(ui: &mut egui::Ui, body: &mut String, can_format: bool) {
     // with nothing to indent, such as a lone number.
     if clicked && let Some(tidied) = tidy::tidy(body) {
         // `body` is a `&mut String`: `*` replaces the text it points at.
-        *body = tidied;
+        *body = tidied.into_text();
     }
 }
 

@@ -160,9 +160,11 @@ fn body_text(content: &Content, format: Format) -> &str {
         // `..` ignores the other fields.
         Content::Read { text, tidied, .. } => match format {
             Format::Raw => text,
-            // `as_deref` looks inside the `Option<String>` as an `Option<&str>`.
             // With nothing tidied, the text is shown as it is.
-            Format::Tidy | Format::Json => tidied.as_deref().unwrap_or(text),
+            Format::Tidy | Format::Json => match tidied {
+                Some(tidied) => tidied.text(),
+                None => text,
+            },
         },
         Content::TooLarge => "The reply is larger than 10 MB, so it isn't shown.",
     }

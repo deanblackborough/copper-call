@@ -23,6 +23,30 @@ const SIBLINGS: &[&str] = &["dd", "dt", "li", "option", "p", "td", "th", "tr"];
 // Elements whose contents are not markup, or whose spacing matters.
 const VERBATIM: &[&str] = &["script", "style", "pre", "textarea"];
 
+/// A tidied copy of a document, marked with the sort of document it was.
+pub enum Tidied {
+    Json(String),
+    // HTML or XML.
+    Markup(String),
+}
+
+impl Tidied {
+    /// Lends out the text. The `Tidied` keeps it.
+    pub fn text(&self) -> &str {
+        match self {
+            Tidied::Json(text) | Tidied::Markup(text) => text,
+        }
+    }
+
+    /// Hands over the text. Taking `self`, not `&self`, uses up the `Tidied`, so
+    /// the `String` is moved out rather than copied.
+    pub fn into_text(self) -> String {
+        match self {
+            Tidied::Json(text) | Tidied::Markup(text) => text,
+        }
+    }
+}
+
 /// One part of an HTML or XML document.
 // `'a` is a "lifetime". Each piece is a view into the document, not a copy, and
 // this promises the compiler that a piece won't outlive the text it looks at.
@@ -38,15 +62,17 @@ enum Piece<'a> {
 }
 
 /// A readable copy of `text`, or `None` if it isn't something we can tidy.
-pub fn tidy(text: &str) -> Option<String> {
+pub fn tidy(text: &str) -> Option<Tidied> {
     // Some files start with an invisible "byte order mark".
     let text: &str = text.trim_start_matches('\u{feff}').trim();
 
     // The first character says what kind of document this is. `?` gives up with
     // `None` if there is no first character.
     match text.chars().next()? {
-        '{' | '[' => tidy_json(text),
-        '<' => Some(tidy_markup(text)),
+        // `map` changes what is inside a `Some` and leaves `None` alone. A case's
+        // name works as a function, here from a `String` to a `Tidied`.
+        '{' | '[' => tidy_json(text).map(Tidied::Json),
+        '<' => Some(Tidied::Markup(tidy_markup(text))),
         _ => None,
     }
 }

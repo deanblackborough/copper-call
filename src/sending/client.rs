@@ -10,7 +10,7 @@ use ureq::tls::{RootCerts, TlsConfig};
 use ureq::{Agent, Body, Timeout};
 
 use crate::sending::redirect::{self, Outgoing};
-use crate::tidy;
+use crate::tidy::{self, Tidied};
 
 // `env!` reads these from `Cargo.toml` while compiling, giving "copper-call/0.1.0".
 const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
@@ -46,7 +46,7 @@ pub enum Content {
     Read {
         text: String,
         // For the Tidy view. `None` if there is nothing we know how to tidy.
-        tidied: Option<String>,
+        tidied: Option<Tidied>,
         // The size as it arrived, and once unpacked.
         received_bytes: usize,
         unpacked_bytes: usize,
@@ -304,7 +304,7 @@ fn read_content(
     let text: String = String::from_utf8_lossy(&unpacked).into_owned();
     // Done here, once, on the background thread. The window is redrawn often,
     // and a big reply takes a moment to tidy.
-    let tidied: Option<String> = tidy::tidy(&text);
+    let tidied: Option<Tidied> = tidy::tidy(&text);
 
     Ok(Content::Read {
         text,
