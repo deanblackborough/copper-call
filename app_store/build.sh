@@ -65,4 +65,21 @@ if [[ -n "$private_functions$hidden_methods" ]]; then
     fail "the app still names the private Apple calls above"
 fi
 
+# The icon, in the form a Mac app wants it: one PNG for each size, and each again
+# with twice the pixels for sharp screens, packed into a single `.icns`.
+icon="$work/AppIcon.icns"
+iconset="$work/AppIcon.iconset"
+full_size="$work/icon.png"
+rm -rf "$icon" "$iconset" "$full_size"
+mkdir -p "$iconset"
+# Drawn once at the largest size, then shrunk to the others.
+sips -s format png "$project/app_store/icon.svg" --out "$full_size" > /dev/null
+for size in 16 32 128 256 512; do
+    double=$((size * 2))
+    sips -z "$size" "$size" "$full_size" --out "$iconset/icon_${size}x${size}.png" > /dev/null
+    sips -z "$double" "$double" "$full_size" --out "$iconset/icon_${size}x${size}@2x.png" > /dev/null
+done
+iconutil --convert icns --output "$icon" "$iconset"
+
 echo "Built for the App Store: $binary"
+echo "Its icon: $icon"

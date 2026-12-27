@@ -22,9 +22,13 @@ fn main() -> eframe::Result<()> {
 
     // The window can't be dragged smaller than the second size. Any narrower and
     // the response tabs run into the Raw / Tidy / JSON choice.
+    // The icon here is one with no picture in it, which tells eframe to leave the
+    // Dock alone, so macOS shows the icon packaged with the app. Without this,
+    // eframe puts egui's logo there instead.
     let viewport: egui::ViewportBuilder = egui::ViewportBuilder::default()
         .with_inner_size([1200.0, 750.0])
-        .with_min_inner_size([940.0, 400.0]);
+        .with_min_inner_size([940.0, 400.0])
+        .with_icon(egui::IconData::default());
     let native_options: eframe::NativeOptions = eframe::NativeOptions {
         viewport,
         // `..` fills every field not named here with its default value.
