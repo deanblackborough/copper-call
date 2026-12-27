@@ -4550,9 +4550,9 @@ SOFTWARE.
 MIT License
 
 Used by:
-  miniz_oxide 0.8.9, by Frommi, oyvindln, Rich Geldreich richgel99@gmail.com
+  miniz_oxide 0.8.9, by Frommi, oyvindln, Rich Geldreich
 (https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
-  miniz_oxide 0.9.1, by Frommi, oyvindln, Rich Geldreich richgel99@gmail.com
+  miniz_oxide 0.9.1, by Frommi, oyvindln, Rich Geldreich
 (https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
 
 MIT License
@@ -4586,9 +4586,9 @@ SOFTWARE.
 MIT License
 
 Used by:
-  miniz_oxide 0.8.9, by Frommi, oyvindln, Rich Geldreich richgel99@gmail.com
+  miniz_oxide 0.8.9, by Frommi, oyvindln, Rich Geldreich
 (https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
-  miniz_oxide 0.9.1, by Frommi, oyvindln, Rich Geldreich richgel99@gmail.com
+  miniz_oxide 0.9.1, by Frommi, oyvindln, Rich Geldreich
 (https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
 
 MIT License

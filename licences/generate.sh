@@ -85,7 +85,7 @@ section() {
 } |
     tr -d '\r' |
     expand |
-    sed -E '/^  [A-Za-z0-9_-]+ [0-9]+\.[0-9]+\.[0-9]+[^ ]*, by /s/ <[^>]*>//g' |
+    sed -E '/^  [A-Za-z0-9_-]+ [0-9]+\.[0-9]+\.[0-9]+[^ ]*, by /s/ <[^>]*>| [^ ,]+@[^ ,]+//g' |
     sed -E 's/Copyright (\(c\) )?<year> <(copyright holders|owner)>\.?/Copyright (c) the authors of the crates listed above/' |
     fold -s -w 80 |
     sed 's/[[:space:]]*$//' > "$output"
