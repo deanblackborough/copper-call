@@ -22,7 +22,7 @@ pub struct TextLines {
 impl TextLines {
     /// Reads through `text` once, noting where each line starts and how wide the
     /// widest is. The `String` is moved in, not copied.
-    pub fn new(text: String) -> TextLines {
+    pub fn new(mut text: String) -> TextLines {
         let mut starts: Vec<usize> = Vec::new();
         let mut widest: usize = 0;
         let mut start: usize = 0;
@@ -34,6 +34,12 @@ impl TextLines {
             // The next line is past this one and its break, which is one byte.
             start += line.len() + 1;
         }
+
+        // A `String` or `Vec` that grows sets aside more room than it needs, so
+        // that it needn't grow at every `push`. These won't grow again, and are
+        // kept as long as the reply is, so the spare room is handed back.
+        text.shrink_to_fit();
+        starts.shrink_to_fit();
 
         TextLines {
             text,

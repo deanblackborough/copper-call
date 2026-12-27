@@ -79,10 +79,12 @@ impl CopperCallApp {
     }
 
     /// What the app's own data takes up just now.
-    fn holdings(&self) -> Holdings {
+    fn holdings(&self, context: &egui::Context) -> Holdings {
         let mut holdings: Holdings = Holdings {
             request_body: self.request_form.body.capacity(),
             history: self.history.held_bytes(),
+            // egui keeps these for the Raw view, so they are asked for there.
+            row_positions: response::raw_view::held_bytes(context),
             // The rest stay at 0 unless there is a reply with a body.
             ..Holdings::default()
         };
@@ -143,6 +145,9 @@ impl CopperCallApp {
     }
 
     fn start_call(&mut self, context: &egui::Context) {
+        // Whatever happens next, the reply on show is going.
+        response::raw_view::forget(context);
+
         // Checked before anything else, so a mistake in a header sends nothing,
         // rather than a request without it.
         let typed_headers: HeaderMap = match self.typed_headers() {
@@ -292,7 +297,7 @@ impl eframe::App for CopperCallApp {
 
                 let started: Instant = Instant::now();
                 let performance: Performance<'_> = Performance {
-                    holdings: self.holdings(),
+                    holdings: self.holdings(right.ctx()),
                     timings: &self.timings,
                 };
                 let drawn: Option<Part> = response::show(

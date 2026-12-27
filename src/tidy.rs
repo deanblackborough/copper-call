@@ -93,7 +93,10 @@ pub fn indent_json(text: &str) -> Option<String> {
     if !text.starts_with(['{', '[']) {
         return None;
     }
-    tidy_json(text, Escapes::AsWritten)
+    let mut indented: String = tidy_json(text, Escapes::AsWritten)?;
+    // The request box keeps this, so hand back the room set aside for growing.
+    indented.shrink_to_fit();
+    Some(indented)
 }
 
 /// JSON laid out over lines, or `None` if the text turns out not to be JSON.

@@ -17,8 +17,10 @@ pub struct Holdings {
     pub reply_body: usize,
     // The tidied copy, for the Tidy and JSON views.
     pub laid_out_copy: usize,
-    // Where each line of tidied JSON starts.
+    // Where each line of that copy starts.
     pub line_positions: usize,
+    // Where each wrapped row of the Raw view starts.
+    pub row_positions: usize,
     pub request_body: usize,
     pub history: usize,
 }
@@ -28,6 +30,7 @@ impl Holdings {
         self.reply_body
             + self.laid_out_copy
             + self.line_positions
+            + self.row_positions
             + self.request_body
             + self.history
     }

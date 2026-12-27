@@ -13,6 +13,26 @@ pub enum Look {
     Json,
 }
 
+/// How a JSON box was last coloured.
+// `Clone` lets egui's memory hand out a copy, here of a number and a pointer.
+#[derive(Clone)]
+struct Coloured {
+    wrap_width: f32,
+    // The text, and the colour of each part of it.
+    job: Arc<LayoutJob>,
+}
+
+/// Drops the kept colouring. Called while there is no JSON box on screen, as it
+/// runs to several megabytes for a large body.
+pub fn forget_colouring(context: &egui::Context) {
+    context.data_mut(|data| data.remove::<Coloured>(coloured_id()));
+}
+
+/// Where egui keeps the colouring.
+fn coloured_id() -> egui::Id {
+    egui::Id::unique("coloured_json")
+}
+
 /// A scrolling text area that fills the space it is given.
 pub fn show(
     ui: &mut egui::Ui,
@@ -66,10 +86,41 @@ pub fn cursor_to_end(ui: &egui::Ui, field_id: egui::Id, text: &str) {
     }
 }
 
-/// Lays out the text of a JSON box, each token in its colour.
+/// Lays out the text of a JSON box, each token in its colour. egui asks for this
+/// on every redraw, changed or not.
 // `Arc` is a shared pointer: egui keeps the laid out text, and we get a handle on
 // the same one rather than a copy.
 fn lay_out_json(ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32) -> Arc<egui::Galley> {
+    // Colouring a large body takes a while, so it is done again only when the
+    // text or the width changes.
+    let kept: Option<Coloured> = ui.data(|data| data.get_temp(coloured_id()));
+
+    let job: LayoutJob = match kept {
+        // An `if` on an arm of a `match` must pass for that arm to be taken.
+        Some(kept) if kept.wrap_width == wrap_width && kept.job.text == text.as_str() => {
+            // egui takes a job to keep, so it is given a copy of ours.
+            LayoutJob::clone(&kept.job)
+        }
+        _ => colour_json(ui, text.as_str(), wrap_width),
+    };
+
+    // This is asked every time, though egui usually has the answer already. It
+    // forgets any text that a redraw doesn't ask for, and would then have to lay
+    // out every line again at the next key press.
+    let galley: Arc<egui::Galley> = ui.fonts_mut(|fonts| fonts.layout_job(job));
+
+    // What is laid out holds on to its job, so keeping that costs no more memory.
+    let coloured: Coloured = Coloured {
+        wrap_width,
+        job: Arc::clone(&galley.job),
+    };
+    ui.data_mut(|data| data.insert_temp(coloured_id(), coloured));
+
+    galley
+}
+
+/// The text, with a colour for each token.
+fn colour_json(ui: &egui::Ui, text: &str, wrap_width: f32) -> LayoutJob {
     let font: egui::FontId = egui::TextStyle::Monospace.resolve(ui.style());
     let mut job: LayoutJob = LayoutJob::default();
     job.wrap.max_width = wrap_width;
@@ -77,7 +128,7 @@ fn lay_out_json(ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32) -> 
     job.keep_trailing_whitespace = true;
 
     // With no text at all there would be nothing to say how tall the cursor is.
-    if text.as_str().is_empty() {
+    if text.is_empty() {
         let format: egui::TextFormat =
             egui::TextFormat::simple(font.clone(), theme::JSON_PUNCTUATION);
         job.append("", 0.0, format);
@@ -86,9 +137,9 @@ fn lay_out_json(ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32) -> 
     // A line at a time, so that a quote not yet closed colours only its own line.
     // `split_inclusive` leaves each line its break, which must stay: egui places
     // the cursor by counting the characters in here.
-    for line in text.as_str().split_inclusive('\n') {
+    for line in text.split_inclusive('\n') {
         json_colour::append(&mut job, line, &font);
     }
 
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
+    job
 }

@@ -63,6 +63,11 @@ fn draw_memory(ui: &mut egui::Ui, holdings: Holdings) {
         draw_size(ui, "Reply body", holdings.reply_body);
         draw_size(ui, "Tidied copy of the reply", holdings.laid_out_copy);
         draw_size(ui, "Where its lines start", holdings.line_positions);
+        draw_size(
+            ui,
+            "Where the Raw view's rows start",
+            holdings.row_positions,
+        );
         draw_size(ui, "Request body", holdings.request_body);
         draw_size(ui, "History", holdings.history);
 

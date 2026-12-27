@@ -28,5 +28,8 @@ pub fn row_starts(text: &str, width: f32, mut width_of: impl FnMut(char) -> f32)
         row_width += character_width;
     }
 
+    // These are kept from one redraw to the next, so hand back the room set aside
+    // for adding more.
+    starts.shrink_to_fit();
     starts
 }

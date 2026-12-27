@@ -5,6 +5,8 @@ mod header_editor;
 mod pair_row;
 mod params_editor;
 
+use std::sync::Arc;
+
 use eframe::egui;
 use serde_json::value::RawValue;
 
@@ -38,6 +40,7 @@ pub struct Form {
 }
 
 /// What the JSON check found in the body.
+#[derive(Clone)]
 enum Check {
     Empty,
     Valid,
@@ -45,8 +48,18 @@ enum Check {
     Invalid(String),
 }
 
+/// The check last made, and the body it was made of.
+struct Checked {
+    body: String,
+    check: Check,
+}
+
 pub fn show(ui: &mut egui::Ui, selected_tab: &mut Tab, form: &mut Form, address: &mut String) {
     draw_tab_row(ui, selected_tab);
+
+    if *selected_tab != Tab::Body || form.format != BodyFormat::Json {
+        text_area::forget_colouring(ui.ctx());
+    }
 
     match selected_tab {
         Tab::Body => draw_body(ui, &mut form.format, &mut form.body),
@@ -140,7 +153,7 @@ fn draw_body_bar(ui: &mut egui::Ui, selected_format: &mut BodyFormat, body: &mut
 
 /// The check on the body, and the button that lays it out.
 fn draw_json_tools(ui: &mut egui::Ui, body: &mut String) {
-    let check: Check = check_json(body);
+    let check: Check = latest_check(ui, body);
 
     // Right to left, so the button sits at the far edge and takes its space
     // before the message.
@@ -173,6 +186,28 @@ fn draw_check(ui: &mut egui::Ui, check: Check) {
 
     // `truncate` cuts a long message short with "…". Hovering shows it all.
     ui.add(egui::Label::new(message).truncate());
+}
+
+/// The check on the body, made again only when the body has changed.
+fn latest_check(ui: &egui::Ui, body: &str) -> Check {
+    let id: egui::Id = egui::Id::unique("checked_body");
+    let kept: Option<Arc<Checked>> = ui.data(|data| data.get_temp(id));
+
+    // Comparing two strings is far quicker than reading one through as JSON.
+    if let Some(kept) = kept
+        && kept.body == body
+    {
+        return kept.check.clone();
+    }
+
+    let check: Check = check_json(body);
+    let checked: Checked = Checked {
+        body: body.to_string(),
+        check: check.clone(),
+    };
+    ui.data_mut(|data| data.insert_temp(id, Arc::new(checked)));
+
+    check
 }
 
 fn check_json(text: &str) -> Check {

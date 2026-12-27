@@ -2,7 +2,7 @@
 pub mod copy_button;
 mod details_view;
 mod line_view;
-mod raw_view;
+pub mod raw_view;
 mod reply_text;
 mod tall_scroll;
 

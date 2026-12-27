@@ -301,7 +301,10 @@ fn read_content(
     let received_bytes: usize = received.len();
     let unpacked: Vec<u8> = unpack(headers, received)?;
     // Bytes that are not valid UTF-8 are shown as "�".
-    let text: String = String::from_utf8_lossy(&unpacked).into_owned();
+    let mut text: String = String::from_utf8_lossy(&unpacked).into_owned();
+    // "�" is three bytes, so a body that isn't text can grow as it is converted,
+    // and set aside much more room than it ends up using.
+    text.shrink_to_fit();
     // Done here, once, on the background thread. The window is redrawn often,
     // and a big reply takes a moment to tidy.
     let tidied: Option<Tidied> = tidy::tidy(&text);

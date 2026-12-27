@@ -24,6 +24,29 @@ struct Rows {
     starts: Vec<usize>,
 }
 
+/// The bytes held by the note of where the rows start, for the Details tab.
+pub fn held_bytes(context: &egui::Context) -> usize {
+    let kept: Option<Arc<Rows>> = context.data(|data| data.get_temp(rows_id()));
+
+    // `map_or` gives the first value for `None`, or else runs the closure.
+    kept.map_or(0, |rows| {
+        rows.starts.capacity() * std::mem::size_of::<usize>()
+    })
+}
+
+/// Drops that note. Called when the reply it was made for is on its way out.
+pub fn forget(context: &egui::Context) {
+    // The type in `::<>` says which of the values under this id to remove.
+    context.data_mut(|data| data.remove::<Arc<Rows>>(rows_id()));
+}
+
+/// Where egui keeps the `Rows`. `unique` gives the same id wherever it is asked
+/// for, so they can be reached from outside the view. There is only one, so only
+/// the latest reply's rows are kept.
+fn rows_id() -> egui::Id {
+    egui::Id::unique("response_raw_rows")
+}
+
 pub fn show(ui: &mut egui::Ui, text: &str, reply_number: u64) {
     // The same box as the other views.
     let frame: egui::Frame = style::text_box_frame(ui.visuals());
@@ -65,9 +88,7 @@ fn draw(ui: &mut egui::Ui, text: &str, reply_number: u64) {
 // An `Arc` is a shared pointer: egui's memory and we hold the same `Rows`, and
 // cloning it copies the pointer, not the list.
 fn rows(ui: &egui::Ui, text: &str, reply_number: u64, width: f32) -> Arc<Rows> {
-    // One id for every reply, so only the latest one's rows are kept.
-    let id: egui::Id = ui.make_persistent_id("response_raw_rows");
-    let kept: Option<Arc<Rows>> = ui.data(|data| data.get_temp(id));
+    let kept: Option<Arc<Rows>> = ui.data(|data| data.get_temp(rows_id()));
 
     // `if let ... && ...` goes on only if there is a value and it passes.
     if let Some(kept) = kept
@@ -82,7 +103,7 @@ fn rows(ui: &egui::Ui, text: &str, reply_number: u64, width: f32) -> Arc<Rows> {
         width,
         starts: wrap::row_starts(text, width, character_widths(ui)),
     });
-    ui.data_mut(|data| data.insert_temp(id, Arc::clone(&worked_out)));
+    ui.data_mut(|data| data.insert_temp(rows_id(), Arc::clone(&worked_out)));
 
     worked_out
 }
