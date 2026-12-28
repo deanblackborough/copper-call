@@ -84,6 +84,17 @@ After changing dependencies or `LICENSE`, write that list again, or the build sc
 licences/generate.sh
 ```
 
+To make the signed package that is uploaded to Apple:
+
+```bash
+app_store/build.sh store
+```
+
+This needs an Apple Developer account: the Apple Distribution and Mac Installer Distribution certificates in your
+keychain, and a Mac App Store provisioning profile for the app, read from
+`~/Downloads/Copper_Call_Mac_App_Store.provisionprofile` or from wherever `PROFILE` points. The package lands in
+`target/app_store/store/`. Raise `build_number` in the script before each upload.
+
 ## Licence
 
 [MIT](LICENSE)

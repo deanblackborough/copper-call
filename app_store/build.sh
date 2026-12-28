@@ -5,6 +5,9 @@
 # `winit`, the crate under `eframe` that talks to the system's windows, calls some
 # of Apple's private functions, which the App Store doesn't allow. This builds
 # against a temporary copy of `winit` with those calls patched out.
+#
+#     app_store/build.sh          to try out on this Mac
+#     app_store/build.sh store    signed and packaged, to upload to Apple
 
 # Stop at the first command that fails, or at a variable that was never set.
 set -euo pipefail
@@ -23,6 +26,9 @@ identity="-"
 # every upload, and don't go back to 1 for a new version. The version that people
 # see is the one in `Cargo.toml`.
 build_number="1"
+# Apple's provisioning profile, which says which app and team it is for. It is
+# downloaded from the developer account and stays outside the project.
+profile="${PROFILE:-$HOME/Downloads/Copper_Call_Mac_App_Store.provisionprofile}"
 
 # The project's folder is the one above this script's.
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -38,6 +44,27 @@ fail() {
     echo "error: $1" >&2
     exit 1
 }
+
+# `$1` is the script's first argument, and `:-` gives what to use without one.
+mode="${1:-local}"
+case "$mode" in
+    local) ;;
+    store)
+        # `codesign` finds the certificate in the keychain whose name has this in it.
+        identity="Apple Distribution"
+        # A folder of its own: this Mac won't open an app signed for the store, so
+        # it mustn't replace the one that can be tried.
+        app="$work/store/Copper Call.app"
+        # Looked for now, so as not to fail only after a long build.
+        [[ -f "$profile" ]] || fail "no provisioning profile at $profile"
+        # The installer package has a certificate of its own. `productbuild` wants
+        # its whole name, which has yours in it, so it is read from the keychain.
+        installer="$(security find-identity -v |
+            sed -n 's/.*"\(3rd Party Mac Developer Installer: .*\)"$/\1/p' | head -1)"
+        [[ -n "$installer" ]] || fail "no Mac Installer Distribution certificate in the keychain"
+        ;;
+    *) fail "the only argument is 'store', not '$mode'" ;;
+esac
 
 cd "$project"
 
@@ -135,9 +162,43 @@ plutil -insert CFBundleVersion -string "$build_number" "$plist"
 plutil -insert LSMinimumSystemVersion -string "$minimum_macos" "$plist"
 plutil -lint "$plist" > /dev/null
 
+# What the app is allowed to do. For the store it must also say which app and
+# team it is, in the same words as the profile, which goes inside the app.
+entitlements="$project/app_store/entitlements.plist"
+if [[ "$mode" == store ]]; then
+    cp "$profile" "$app/Contents/embedded.provisionprofile"
+    # A profile is a signed file. This takes out the property list inside it.
+    security cms -D -i "$profile" > "$work/profile.plist"
+    # `\.` is a dot that is part of a name, not a step down into the list.
+    app_id="$(plutil -extract 'Entitlements.com\.apple\.application-identifier' raw -o - "$work/profile.plist")"
+    team_id="$(plutil -extract 'Entitlements.com\.apple\.developer\.team-identifier' raw -o - "$work/profile.plist")"
+    bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$plist")"
+    if [[ "$app_id" != "$team_id.$bundle_id" ]]; then
+        fail "the profile is for $app_id, but the app is $team_id.$bundle_id"
+    fi
+    entitlements="$work/entitlements-store.plist"
+    cp "$project/app_store/entitlements.plist" "$entitlements"
+    /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $app_id" "$entitlements"
+    /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string $team_id" "$entitlements"
+fi
+
+# A downloaded file, such as the profile, carries a mark saying so, which a copy
+# keeps and Apple refuses in an upload. This clears such marks off every file.
+xattr -cr "$app"
+# Apple also refuses a file that not everyone on a Mac could read.
+chmod -R a+rX "$app"
+
 # Signing seals the app, so that any later change to it shows, and gives it the
 # sandbox. It has to come last.
-codesign --force --sign "$identity" --entitlements "$project/app_store/entitlements.plist" "$app"
+codesign --force --sign "$identity" --entitlements "$entitlements" "$app"
 codesign --verify --strict "$app"
 
-echo "Built for the App Store: $app"
+if [[ "$mode" == store ]]; then
+    # An installer package is what gets uploaded. It puts the app in /Applications.
+    # The name says which upload it was, by version and build number.
+    package="$work/store/Copper Call $version ($build_number).pkg"
+    productbuild --component "$app" /Applications --sign "$installer" "$package"
+    echo "Package to upload: $package"
+else
+    echo "Built to try on this Mac: $app"
+fi
