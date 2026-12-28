@@ -19,6 +19,10 @@ export MACOSX_DEPLOYMENT_TARGET="$minimum_macos"
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
 # Who signs the app. `-` needs no developer account, and is good on this Mac only.
 identity="-"
+# The build number, which tells one upload to Apple from another. Raise it before
+# every upload, and don't go back to 1 for a new version. The version that people
+# see is the one in `Cargo.toml`.
+build_number="1"
 
 # The project's folder is the one above this script's.
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -127,8 +131,7 @@ cp "$icon" "$app/Contents/Resources/"
 plist="$app/Contents/Info.plist"
 cp "$project/app_store/Info.plist" "$plist"
 plutil -insert CFBundleShortVersionString -string "$version" "$plist"
-# The build number, which has to go up with each upload to Apple.
-plutil -insert CFBundleVersion -string "$version" "$plist"
+plutil -insert CFBundleVersion -string "$build_number" "$plist"
 plutil -insert LSMinimumSystemVersion -string "$minimum_macos" "$plist"
 plutil -lint "$plist" > /dev/null
 
