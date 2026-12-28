@@ -31,3 +31,9 @@ rustc-ice-*.txt
 
 # Finder leaves one of these in a folder it has shown.
 .DS_Store
+
+# Apple's signing files, which must never be published. They are kept outside
+# the project anyway.
+*.provisionprofile
+*.p12
+*.cer

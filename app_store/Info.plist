@@ -37,5 +37,10 @@
     <!-- Shown when macOS asks whether the app may reach the local network. -->
     <key>NSLocalNetworkUsageDescription</key>
     <string>Copper Call sends the requests you make, including ones to addresses on your local network.</string>
+    <!-- Stops App Store Connect asking about encryption after every upload. The
+         app's HTTPS uses standard algorithms, which need no export documents
+         while it isn't offered in France. Change this before adding France. -->
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
 </dict>
 </plist>
