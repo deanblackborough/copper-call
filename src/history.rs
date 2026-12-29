@@ -107,6 +107,24 @@ impl History {
         }
     }
 
+    /// Takes this method and URL off the list, if they are on it. There can only
+    /// be one such entry, as `record` never lists two.
+    pub fn remove(&mut self, method: &Method, url: &str) {
+        // `method` is borrowed here, and `*` reads the value it points at.
+        self.entries
+            .retain(|entry| entry.method != *method || entry.url != url);
+        self.save();
+    }
+
+    /// Takes everything off the list.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        // `clear` keeps the room the list had, in case it fills again. This
+        // hands it back.
+        self.entries.shrink_to_fit();
+        self.save();
+    }
+
     /// The bytes held by the list and the URLs in it.
     pub fn held_bytes(&self) -> usize {
         let list: usize = self.entries.capacity() * std::mem::size_of::<Entry>();
@@ -233,6 +251,54 @@ mod tests {
 
     use super::*;
 
+    /// A file for one test, well away from the real history. The name keeps the
+    /// tests apart, and the process id keeps two runs of them apart.
+    fn temporary_file(test: &str) -> PathBuf {
+        let name: String = format!("copper-call-{test}-{}.jsonl", std::process::id());
+        std::env::temp_dir().join(name)
+    }
+
+    #[test]
+    fn removing_an_entry_leaves_the_others() {
+        let mut history: History = History::default();
+        history.record(Method::GET, "https://example.com/users".to_string());
+        history.record(Method::HEAD, "https://example.com/users".to_string());
+        history.record(Method::GET, "https://example.com/teams".to_string());
+
+        history.remove(&Method::GET, "https://example.com/users");
+
+        assert_eq!(history.entries().len(), 2);
+        assert_eq!(history.entries()[0].method, Method::HEAD);
+        assert_eq!(history.entries()[1].url, "https://example.com/teams");
+    }
+
+    #[test]
+    fn a_reply_to_a_removed_entry_changes_no_other() {
+        let mut history: History = History::default();
+        history.record(Method::GET, "https://example.com/users".to_string());
+        history.finish(Outcome::Failed);
+        history.record(Method::GET, "https://example.com/teams".to_string());
+
+        // Deleted while its reply is still on the way.
+        history.remove(&Method::GET, "https://example.com/teams");
+        history.finish(Outcome::Replied(StatusCode::OK));
+
+        assert_eq!(history.entries()[0].outcome, Outcome::Failed);
+    }
+
+    #[test]
+    fn a_cleared_history_is_still_empty_when_read_again() {
+        let path: PathBuf = temporary_file("cleared");
+        let mut history: History = History::kept_in(path.clone());
+        history.record(Method::GET, "https://example.com/users".to_string());
+
+        history.clear();
+        let read_again: History = History::kept_in(path.clone());
+        fs::remove_file(&path).expect("the temporary file should be removed");
+
+        assert!(read_again.entries().is_empty());
+    }
+
     #[test]
     fn a_query_is_never_kept() {
         // A `default` history has no file, so nothing is written.
@@ -258,10 +324,7 @@ mod tests {
 
     #[test]
     fn a_saved_query_is_removed_from_the_file_when_it_is_read() {
-        // A file for the test, well away from the real history. The process id
-        // keeps two runs of the tests from sharing it.
-        let name: String = format!("copper-call-test-{}.jsonl", std::process::id());
-        let path: PathBuf = std::env::temp_dir().join(name);
+        let path: PathBuf = temporary_file("saved-query");
         // Two lines as 1.0.0 would have saved them. `r#"..."#` is a "raw" string,
         // in which quotes need no backslash. `concat!` joins them into one.
         let saved: &str = concat!(

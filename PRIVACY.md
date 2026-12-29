@@ -18,6 +18,7 @@ A history of your requests: the method, URL, time and reply status.
 - Version 1.0.0 saved the query too. Version 1.1.0 removes it from the saved history when it opens.
 - Headers, tokens and request and response bodies are not saved.
 - The history is one file, of at most 1 MB, and the app never sends it anywhere.
+- In the app you can delete one request from it, or clear it all.
 
 The file is in `~/Library/Application Support/Copper Call/`. For a copy installed from the App Store, that folder is
 inside the app's own folder in `~/Library/Containers/`. Deleting it removes the history.

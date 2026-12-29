@@ -1,3 +1,6 @@
+// The Clear button and its window are in `src/ui/history_panel/clear_button.rs`.
+pub mod clear_button;
+
 use eframe::egui;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::style::ScrollStyle;
@@ -6,6 +9,7 @@ use http::{Method, StatusCode};
 use crate::history::{Entry, History, Outcome};
 use crate::request::url_parts;
 use crate::ui::about::About;
+use crate::ui::history_panel::clear_button::ClearButton;
 use crate::ui::{style, theme};
 
 // How small each half of the column can be dragged.
@@ -20,11 +24,26 @@ const ROW_HEIGHT: f32 = 24.0;
 // How round a row's corners are.
 const ROW_CORNERS: u8 = 4;
 
+/// What was asked for in the history, for the app to carry out.
+pub enum Action {
+    /// Put this method and URL in the top bar.
+    Load(Method, String),
+    /// Take this method and URL off the list.
+    Delete(Method, String),
+    /// Take everything off it.
+    Clear,
+}
+
 /// The history of sent requests, across the bottom of the space it is given.
-/// `&History` borrows the app's history to read it, without copying it. When a
-/// row is clicked, hands back a copy of its method and URL. The About button is
-/// drawn here too, beside the heading.
-pub fn show(ui: &mut egui::Ui, history: &History, about: &mut About) -> Option<(Method, String)> {
+/// `&History` borrows the app's history to read it, without copying it, so
+/// changes are handed back to be made. The About button is drawn here too,
+/// beside the heading.
+pub fn show(
+    ui: &mut egui::Ui,
+    history: &History,
+    clear_button: &mut ClearButton,
+    about: &mut About,
+) -> Option<Action> {
     let height: f32 = ui.available_height();
 
     // A gap between the dividing line and the heading. `..` fills the other
@@ -44,19 +63,33 @@ pub fn show(ui: &mut egui::Ui, history: &History, about: &mut About) -> Option<(
         .size_range(SMALLEST_HISTORY..=height - SMALLEST_REQUEST);
 
     // What the closure returns comes back in the `inner` field.
-    panel
+    let mut action: Option<Action> = panel
         .show(ui, |ui| {
-            draw_heading(ui, about);
+            let anything_listed: bool = !history.entries().is_empty();
+            draw_heading(ui, anything_listed, clear_button, about);
             if let Some(problem) = history.problem() {
                 let text: egui::RichText = egui::RichText::new(problem).color(theme::WARNING);
                 ui.add(egui::Label::new(text).truncate());
             }
             draw_list(ui, history.entries())
         })
-        .inner
+        .inner;
+
+    // The window that asks about clearing lies over the whole app, so it matters
+    // little where it is drawn from.
+    if clear_button.confirmed(ui.ctx()) {
+        action = Some(Action::Clear);
+    }
+
+    action
 }
 
-fn draw_heading(ui: &mut egui::Ui, about: &mut About) {
+fn draw_heading(
+    ui: &mut egui::Ui,
+    anything_listed: bool,
+    clear_button: &mut ClearButton,
+    about: &mut About,
+) {
     // A `scope` is a part of the window whose changes to the style end with it.
     ui.scope(|ui| {
         // Keeps the row about as tall as its words, so the list isn't pushed down.
@@ -67,15 +100,19 @@ fn draw_heading(ui: &mut egui::Ui, about: &mut About) {
             // Muted, like the section headings in Prune.
             ui.weak("History");
 
-            // Right to left, which puts the button against the far edge.
+            // Right to left, which puts the buttons against the far edge: the
+            // first one drawn is the furthest over.
             let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
-            ui.with_layout(right_to_left, |ui| about.button(ui));
+            ui.with_layout(right_to_left, |ui| {
+                about.button(ui);
+                clear_button.button(ui, anything_listed);
+            });
         });
     });
 }
 
-fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
-    let mut clicked: Option<(Method, String)> = None;
+fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<Action> {
+    let mut action: Option<Action> = None;
 
     // The same box as the text areas: their background and the theme's border.
     let frame: egui::Frame = egui::Frame::new()
@@ -113,17 +150,16 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
             // The most recently sent is at the end of the list, so `rev` walks
             // it backwards to show the newest first.
             for entry in entries.iter().rev().skip(in_view.start).take(in_view.len()) {
-                if draw_entry(ui, entry) {
+                if let Some(asked) = draw_entry(ui, entry) {
                     // A closure can change a variable from around it, with no
-                    // need for anything like PHP's `use (&$clicked)`. The list
-                    // is only borrowed, so `clone` makes copies to hand back.
-                    clicked = Some((entry.method.clone(), entry.url.clone()));
+                    // need for anything like PHP's `use (&$action)`.
+                    action = Some(asked);
                 }
             }
         });
     });
 
-    clicked
+    action
 }
 
 /// Changes how the scroll bar looks in this `ui` and the ones inside it.
@@ -138,15 +174,17 @@ fn style_scroll_bar(ui: &mut egui::Ui) {
     ui.visuals_mut().widgets.hovered.bg_fill = theme::ACCENT;
 }
 
-/// Draws one row, and answers whether it was clicked.
-fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> bool {
+/// Draws one row, and answers with what was asked of it, if anything.
+fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> Option<Action> {
     // A `ui` that notices clicks anywhere inside it, not only on its text.
     let clickable: egui::UiBuilder = egui::UiBuilder::new().sense(egui::Sense::click());
 
     let row: egui::InnerResponse<()> = ui.scope_builder(clickable, |ui| {
         // egui knows this from the frame before, so it can be asked before the
-        // row is drawn.
-        let background: egui::Color32 = if ui.response().hovered() {
+        // row is drawn. A row stays lit while its menu is open, to show which
+        // one the menu is for.
+        let row: egui::Response = ui.response();
+        let background: egui::Color32 = if row.hovered() || row.context_menu_opened() {
             // The buttons' hover colour.
             ui.visuals().widgets.hovered.weak_bg_fill
         } else {
@@ -173,9 +211,42 @@ fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> bool {
         ui.scroll_to_rect(with_neighbours, None);
     }
 
-    row.response
+    let mut delete: bool = false;
+    // egui opens this menu on a right-click, and draws nothing until then.
+    row.response.context_menu(|ui| {
+        if ui.button("Delete").clicked() {
+            delete = true;
+        }
+    });
+    // Only the row that has the keyboard listens for the delete key.
+    if row.response.has_focus() && take_delete_key(ui) {
+        delete = true;
+    }
+
+    let clicked: bool = row
+        .response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+        .clicked();
+
+    // The list is only borrowed, so `clone` makes copies to hand back.
+    if delete {
+        Some(Action::Delete(entry.method.clone(), entry.url.clone()))
+    } else if clicked {
+        Some(Action::Load(entry.method.clone(), entry.url.clone()))
+    } else {
+        None
+    }
+}
+
+/// Whether the delete key has just been pressed. If it was, nothing drawn later
+/// will see it.
+fn take_delete_key(ui: &egui::Ui) -> bool {
+    ui.input_mut(|input| {
+        // The key marked "delete" on a Mac is egui's `Backspace`, and its
+        // `Delete` is the forward delete key of a full-size keyboard.
+        input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+            || input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+    })
 }
 
 /// True for the first redraw in which this row has the keyboard, however it got
