@@ -16,7 +16,7 @@ use crate::ui::{style, theme};
 const SMALLEST_HISTORY: f32 = 135.0;
 const SMALLEST_REQUEST: f32 = 150.0;
 
-// The row with "History" and the About button.
+// The row with "History" and its buttons.
 const HEADING_HEIGHT: f32 = 22.0;
 
 // Every row is this tall, which lets the list work out which ones are in view.
@@ -36,8 +36,8 @@ pub enum Action {
 
 /// The history of sent requests, across the bottom of the space it is given.
 /// `&History` borrows the app's history to read it, without copying it, so
-/// changes are handed back to be made. The About button is drawn here too,
-/// beside the heading.
+/// changes are handed back to be made. Where there is an About button, it is
+/// drawn here too, beside the heading.
 pub fn show(
     ui: &mut egui::Ui,
     history: &History,

@@ -52,7 +52,7 @@ pub struct CopperCallApp {
     suggestions: url_suggestions::Suggestions,
     // Clears the history, once you say you're sure.
     clear_button: ClearButton,
-    // The About button and its window.
+    // The About window.
     about: About,
     // The menu bar, once `with_menu_bar` has put it up.
     #[cfg(target_os = "macos")]

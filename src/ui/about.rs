@@ -1,5 +1,6 @@
-// The About button and the window it opens: which version this is, where to find
-// help, and the licences of the code and fonts the app is built from.
+// The About window: which version this is, where to find help, and the licences
+// of the code and fonts the app is built from. The Mac opens it from its menu
+// bar, and other systems from a button.
 
 use std::sync::LazyLock;
 
@@ -56,8 +57,14 @@ impl About {
         self.page = Page::Summary;
     }
 
-    /// Draws the button that opens the window.
+    /// Draws the button that opens the window, except on the Mac.
     pub fn button(&mut self, ui: &mut egui::Ui) {
+        // The Mac has "About Copper Call" in its menu bar. `cfg!` is a `true` or
+        // `false` settled while compiling, unlike `#[cfg]`, which leaves code out.
+        if cfg!(target_os = "macos") {
+            return;
+        }
+
         if ui.button("About").clicked() {
             self.open();
         }
