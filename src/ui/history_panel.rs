@@ -18,6 +18,8 @@ const SMALLEST_REQUEST: f32 = 150.0;
 
 // The row with "History" and its buttons.
 const HEADING_HEIGHT: f32 = 22.0;
+// The room kept at the end of the search box for its ×.
+const CLEAR_SEARCH_SIZE: egui::Vec2 = egui::vec2(16.0, 16.0);
 
 // Every row is this tall, which lets the list work out which ones are in view.
 const ROW_HEIGHT: f32 = 24.0;
@@ -136,13 +138,49 @@ fn draw_heading(
     row.inner
 }
 
-/// The search box. `true` for the redraw in which what is in it changes.
+/// The search box, with a × in it while there is something to clear. `true` for
+/// the redraw in which what is in it changes.
 fn draw_search(ui: &mut egui::Ui, search: &mut String) -> bool {
-    let field: egui::TextEdit<'_> = egui::TextEdit::singleline(search)
+    // A name for the space the × goes in. egui keeps the text out of that space,
+    // and says afterwards where it is.
+    let clear_space: egui::IdSalt = egui::IdSalt::new("clear search");
+    let something_typed: bool = !search.is_empty();
+
+    let mut field: egui::TextEdit<'_> = egui::TextEdit::singleline(search)
         .hint_text("Search")
         .margin(egui::Margin::symmetric(8, 1))
         .desired_width(f32::INFINITY);
-    let response: egui::Response = ui.add(field);
+    if something_typed {
+        // A "suffix" sits inside the box, after the text.
+        field = field.suffix(egui::Atom::custom(clear_space, CLEAR_SEARCH_SIZE));
+    }
+    // `show` instead of `ui.add`, as it also says where that space ended up.
+    let output: egui::text_edit::TextEditOutput = field.show(ui);
+    let space: Option<egui::Rect> = output.response.rect(clear_space);
+    let response: egui::Response = output.response.response;
+
+    if let Some(space) = space {
+        let button: egui::Button<'_> = egui::Button::new("×")
+            .frame(false)
+            .min_size(egui::Vec2::ZERO);
+        // `place` puts it just there, without moving what is drawn after.
+        let button: egui::Response = ui
+            .place(space, button)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Clear search");
+        // A screen reader would otherwise call it "times".
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_label("Clear search"));
+
+        if button.clicked() {
+            search.clear();
+            // Back to the box, ready for another search.
+            response.request_focus();
+            // The box has been drawn for this redraw, so ask for another.
+            ui.ctx().request_repaint();
+            return true;
+        }
+    }
 
     // In egui, Escape takes the keyboard from a field. Here it empties it too,
     // as a Mac's search boxes do.

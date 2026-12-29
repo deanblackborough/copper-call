@@ -1,5 +1,5 @@
-// The Clear button beside the History heading, and the window that asks before
-// anything is lost.
+// The "Clear history" button beside the History heading, and the window that asks
+// before anything is lost.
 
 use eframe::egui;
 
@@ -18,7 +18,8 @@ pub struct ClearButton {
 impl ClearButton {
     /// Draws the button. It is greyed out when there is nothing to clear.
     pub fn button(&mut self, ui: &mut egui::Ui, anything_to_clear: bool) {
-        let button: egui::Button<'_> = egui::Button::new("Clear");
+        // In full, as "Clear" alone could be taken to mean the search box.
+        let button: egui::Button<'_> = egui::Button::new("Clear history");
         if ui.add_enabled(anything_to_clear, button).clicked() {
             self.asking = true;
         }
