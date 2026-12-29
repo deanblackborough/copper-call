@@ -23,6 +23,18 @@ pub enum Outcome {
     Failed,
 }
 
+impl Outcome {
+    /// The few characters a row shows for it. The search looks at these too, so
+    /// what you can see is what you can find.
+    pub fn label(&self) -> &str {
+        match self {
+            Outcome::Waiting => "…",
+            Outcome::Replied(status) => status.as_str(),
+            Outcome::Failed => "ERR",
+        }
+    }
+}
+
 /// One method and URL, and what happened the last time it was sent.
 pub struct Entry {
     pub method: Method,
@@ -138,6 +150,22 @@ impl History {
         &self.entries
     }
 
+    /// The entries with every word of `text` somewhere in their method, URL or
+    /// status, newest first. With no words, that is all of them.
+    pub fn search(&self, text: &str) -> Vec<&Entry> {
+        let words: Vec<String> = text
+            .split_whitespace()
+            .map(str::to_ascii_lowercase)
+            .collect();
+
+        // These are borrowed entries (`&Entry`), so nothing in them is copied.
+        self.entries
+            .iter()
+            .rev()
+            .filter(|entry| shows_all(entry, &words))
+            .collect()
+    }
+
     /// Past URLs that have `typed` in them, ignoring their scheme and the case
     /// of the letters. Those that start with it come first, and the latest used
     /// first among each. `current`, the URL as it stands, is left out.
@@ -207,6 +235,25 @@ impl History {
             .err()
             .map(|error| format!("History was not saved: {error}"));
     }
+}
+
+/// Whether what a row shows has every one of `words` in it, ignoring case.
+fn shows_all(entry: &Entry, words: &[String]) -> bool {
+    // Saves putting the text together for each entry while nothing is searched.
+    if words.is_empty() {
+        return true;
+    }
+
+    let shown: String = format!(
+        "{} {} {}",
+        entry.method,
+        url_parts::without_https(&entry.url),
+        entry.outcome.label()
+    )
+    .to_ascii_lowercase();
+
+    // `all` is true if the closure answers `true` for every word.
+    words.iter().all(|word| shown.contains(word))
 }
 
 /// The URL as the history may keep it.
@@ -297,6 +344,54 @@ mod tests {
         fs::remove_file(&path).expect("the temporary file should be removed");
 
         assert!(read_again.entries().is_empty());
+    }
+
+    /// Three requests that differ in every way a search looks at.
+    fn three_requests() -> History {
+        let mut history: History = History::default();
+        history.record(Method::GET, "https://example.com/users".to_string());
+        history.finish(Outcome::Replied(StatusCode::OK));
+        history.record(Method::POST, "https://example.com/Users".to_string());
+        history.finish(Outcome::Replied(StatusCode::NOT_FOUND));
+        history.record(Method::GET, "http://localhost/teams".to_string());
+        history.finish(Outcome::Failed);
+        history
+    }
+
+    /// The URLs a search finds, copied to make them easy to compare.
+    fn found(history: &History, text: &str) -> Vec<String> {
+        history
+            .search(text)
+            .iter()
+            .map(|entry| entry.url.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_search_ignores_case_and_lists_the_newest_first() {
+        let history: History = three_requests();
+
+        assert_eq!(found(&history, "").len(), 3);
+        // `vec!` makes a `Vec` from the values written out.
+        assert_eq!(
+            found(&history, "USERS"),
+            vec!["https://example.com/Users", "https://example.com/users"]
+        );
+        assert!(found(&history, "nothing").is_empty());
+    }
+
+    #[test]
+    fn every_word_of_a_search_has_to_be_in_the_row() {
+        let history: History = three_requests();
+
+        assert_eq!(
+            found(&history, "post users"),
+            vec!["https://example.com/Users"]
+        );
+        assert_eq!(found(&history, "404"), vec!["https://example.com/Users"]);
+        assert_eq!(found(&history, "err"), vec!["http://localhost/teams"]);
+        // A row leaves `https://` out, so only the `http://` one has "http".
+        assert_eq!(found(&history, "http"), vec!["http://localhost/teams"]);
     }
 
     #[test]

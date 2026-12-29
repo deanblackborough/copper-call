@@ -1,5 +1,5 @@
 // The Clear button and its window are in `src/ui/history_panel/clear_button.rs`.
-pub mod clear_button;
+mod clear_button;
 
 use eframe::egui;
 use eframe::egui::scroll_area::ScrollBarVisibility;
@@ -34,6 +34,15 @@ pub enum Action {
     Clear,
 }
 
+/// What the panel itself keeps from one redraw to the next.
+#[derive(Default)]
+pub struct State {
+    // What is typed in the search box.
+    search: String,
+    // Clears the history, once you say you're sure.
+    clear_button: ClearButton,
+}
+
 /// The history of sent requests, across the bottom of the space it is given.
 /// `&History` borrows the app's history to read it, without copying it, so
 /// changes are handed back to be made. Where there is an About button, it is
@@ -41,7 +50,7 @@ pub enum Action {
 pub fn show(
     ui: &mut egui::Ui,
     history: &History,
-    clear_button: &mut ClearButton,
+    state: &mut State,
     about: &mut About,
 ) -> Option<Action> {
     let height: f32 = ui.available_height();
@@ -66,32 +75,42 @@ pub fn show(
     let mut action: Option<Action> = panel
         .show(ui, |ui| {
             let anything_listed: bool = !history.entries().is_empty();
-            draw_heading(ui, anything_listed, clear_button, about);
+            let search_changed: bool = draw_heading(ui, anything_listed, state, about);
             if let Some(problem) = history.problem() {
                 let text: egui::RichText = egui::RichText::new(problem).color(theme::WARNING);
                 ui.add(egui::Label::new(text).truncate());
             }
-            draw_list(ui, history.entries())
+
+            let found: Vec<&Entry> = history.search(&state.search);
+            let nothing_to_show: &str = if anything_listed {
+                "No requests match"
+            } else {
+                "No requests yet"
+            };
+            draw_list(ui, &found, nothing_to_show, search_changed)
         })
         .inner;
 
     // The window that asks about clearing lies over the whole app, so it matters
     // little where it is drawn from.
-    if clear_button.confirmed(ui.ctx()) {
+    if state.clear_button.confirmed(ui.ctx()) {
+        // Nothing will be left to search.
+        state.search.clear();
         action = Some(Action::Clear);
     }
 
     action
 }
 
+/// Draws the heading row. `true` for the redraw in which the search changes.
 fn draw_heading(
     ui: &mut egui::Ui,
     anything_listed: bool,
-    clear_button: &mut ClearButton,
+    state: &mut State,
     about: &mut About,
-) {
+) -> bool {
     // A `scope` is a part of the window whose changes to the style end with it.
-    ui.scope(|ui| {
+    let row: egui::InnerResponse<bool> = ui.scope(|ui| {
         // Keeps the row about as tall as its words, so the list isn't pushed down.
         ui.spacing_mut().interact_size.y = HEADING_HEIGHT;
         ui.spacing_mut().button_padding.y = 1.0;
@@ -101,17 +120,47 @@ fn draw_heading(
             ui.weak("History");
 
             // Right to left, which puts the buttons against the far edge: the
-            // first one drawn is the furthest over.
+            // first one drawn is the furthest over. The search box, drawn last,
+            // gets the room that is left.
             let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(right_to_left, |ui| {
                 about.button(ui);
-                clear_button.button(ui, anything_listed);
-            });
-        });
+                state.clear_button.button(ui, anything_listed);
+                draw_search(ui, &mut state.search)
+            })
+            .inner
+        })
+        .inner
     });
+
+    row.inner
 }
 
-fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<Action> {
+/// The search box. `true` for the redraw in which what is in it changes.
+fn draw_search(ui: &mut egui::Ui, search: &mut String) -> bool {
+    let field: egui::TextEdit<'_> = egui::TextEdit::singleline(search)
+        .hint_text("Search")
+        .margin(egui::Margin::symmetric(8, 1))
+        .desired_width(f32::INFINITY);
+    let response: egui::Response = ui.add(field);
+
+    // In egui, Escape takes the keyboard from a field. Here it empties it too,
+    // as a Mac's search boxes do.
+    if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        search.clear();
+        return true;
+    }
+
+    response.changed()
+}
+
+/// Draws the rows for `entries`, which are newest first.
+fn draw_list(
+    ui: &mut egui::Ui,
+    entries: &[&Entry],
+    nothing_to_show: &str,
+    back_to_top: bool,
+) -> Option<Action> {
     let mut action: Option<Action> = None;
 
     // The same box as the text areas: their background and the theme's border.
@@ -130,11 +179,15 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<Action> {
         ui.spacing_mut().interact_size.y = ROW_HEIGHT;
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
 
-        let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
+        let mut scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
             .id_salt("history")
             // Keeps the box full size, however few rows there are.
             .auto_shrink(false)
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible);
+        // A new search starts from the newest of what it finds.
+        if back_to_top {
+            scroll_area = scroll_area.vertical_scroll_offset(0.0);
+        }
 
         // `show_rows` hands the closure the range of rows that are in view, so
         // a long history costs no more to draw than a short one.
@@ -144,12 +197,11 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<Action> {
             ui.style_mut().interaction.selectable_labels = false;
 
             if entries.is_empty() {
-                ui.weak("No requests yet");
+                ui.weak(nothing_to_show);
             }
 
-            // The most recently sent is at the end of the list, so `rev` walks
-            // it backwards to show the newest first.
-            for entry in entries.iter().rev().skip(in_view.start).take(in_view.len()) {
+            // `in_view` is a range, such as 40..72, which picks out that slice.
+            for entry in &entries[in_view] {
                 if let Some(asked) = draw_entry(ui, entry) {
                     // A closure can change a variable from around it, with no
                     // need for anything like PHP's `use (&$action)`.
@@ -306,10 +358,11 @@ fn draw_columns(ui: &mut egui::Ui, entry: &Entry) {
 /// egui has no badge widget, so this is a small rounded box with text in it.
 fn draw_badge(ui: &mut egui::Ui, outcome: Outcome) {
     // A tuple: two values handed back together, and named on the left.
-    let (text, colour): (String, egui::Color32) = match outcome {
-        Outcome::Waiting => ("…".to_string(), ui.visuals().weak_text_color()),
-        Outcome::Replied(status) => (status.as_str().to_string(), status_colour(status)),
-        Outcome::Failed => ("ERR".to_string(), theme::FAILURE),
+    let text: &str = outcome.label();
+    let colour: egui::Color32 = match outcome {
+        Outcome::Waiting => ui.visuals().weak_text_color(),
+        Outcome::Replied(status) => status_colour(status),
+        Outcome::Failed => theme::FAILURE,
     };
 
     let frame: egui::Frame = egui::Frame::new()

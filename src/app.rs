@@ -16,7 +16,6 @@ use crate::request::url_parts::{self, Scheme};
 use crate::request::{auth, curl, header_rows};
 use crate::sending::client::{self, CallState, Client, Content, Reply};
 use crate::ui::about::About;
-use crate::ui::history_panel::clear_button::ClearButton;
 use crate::ui::response::copy_button::CopyButton;
 use crate::ui::top_bar::url_suggestions;
 use crate::ui::zoom;
@@ -50,8 +49,8 @@ pub struct CopperCallApp {
     copied_at: Option<Instant>,
     // The past URLs offered under the address field.
     suggestions: url_suggestions::Suggestions,
-    // Clears the history, once you say you're sure.
-    clear_button: ClearButton,
+    // What the history panel keeps, such as the search.
+    history_panel: history_panel::State,
     // The About window.
     about: About,
     // The menu bar, once `with_menu_bar` has put it up.
@@ -327,7 +326,7 @@ impl eframe::App for CopperCallApp {
                 let asked: Option<history_panel::Action> = history_panel::show(
                     left,
                     &self.history,
-                    &mut self.clear_button,
+                    &mut self.history_panel,
                     &mut self.about,
                 );
                 self.timings.note(Part::History, started.elapsed());
