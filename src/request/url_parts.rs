@@ -217,3 +217,89 @@ fn decode(text: &str) -> String {
     let spaced: String = text.replace('+', " ");
     percent_decode_str(&spaced).decode_utf8_lossy().into_owned()
 }
+
+// The tests for this file. `cfg(test)` means they are only compiled for
+// `cargo test`, so none of this ends up in the app.
+#[cfg(test)]
+mod tests {
+    // `super` is the module one level up, which is the code above. `*` brings in
+    // all of it, private functions included.
+    use super::*;
+
+    // `#[test]` marks a function for `cargo test` to run, much like a PHPUnit
+    // test method. It passes if it gets to the end, and fails if an `assert` in
+    // it doesn't hold. The name says what should be true.
+    #[test]
+    fn full_url_puts_the_scheme_on_a_trimmed_address() {
+        let url: String = full_url(Scheme::Https, "  example.com/users  ");
+
+        // Fails unless the two are equal, and then prints both.
+        assert_eq!(url, "https://example.com/users");
+    }
+
+    #[test]
+    fn a_pasted_scheme_moves_to_the_dropdown() {
+        let mut address: String = String::from("HTTP://example.com");
+        let mut scheme: Scheme = Scheme::Https;
+
+        take_scheme(&mut address, &mut scheme);
+
+        assert_eq!(address, "example.com");
+        assert_eq!(scheme, Scheme::Http);
+    }
+
+    #[test]
+    fn a_login_is_taken_out_of_the_url() {
+        // Two `@`s, as a password may have one of its own.
+        let url: String = without_login("https://sam:p@ss@example.com/users");
+
+        assert_eq!(url, "https://example.com/users");
+    }
+
+    #[test]
+    fn an_at_sign_in_the_query_is_not_a_login() {
+        let url: String = without_login("https://example.com/find?email=sam@example.com");
+
+        assert_eq!(url, "https://example.com/find?email=sam@example.com");
+    }
+
+    #[test]
+    fn params_are_read_as_plain_text() {
+        let found: Vec<Param> = params("example.com/find?name=Ada+Lovelace&city=New%20York#top");
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].name, "name");
+        assert_eq!(found[0].value, "Ada Lovelace");
+        assert_eq!(found[1].value, "New York");
+    }
+
+    #[test]
+    fn changing_a_param_leaves_the_rest_as_it_was() {
+        let mut address: String = String::from("example.com/find?q=a+b&page=1#top");
+        let page: Param = Param {
+            name: String::from("page"),
+            value: String::from("2 3"),
+        };
+
+        set_param(&mut address, 1, &page);
+
+        // `q` keeps its `+`: only the param that changed is written afresh.
+        assert_eq!(address, "example.com/find?q=a+b&page=2%203#top");
+    }
+
+    #[test]
+    fn removing_the_only_param_removes_the_question_mark() {
+        let mut address: String = String::from("example.com/find?page=1#top");
+
+        remove_param(&mut address, 0);
+
+        assert_eq!(address, "example.com/find#top");
+    }
+
+    #[test]
+    fn a_space_matters_only_in_the_part_that_is_sent() {
+        // `assert!` takes one thing, which has to be `true`.
+        assert!(problem("example.com/a b").is_some());
+        assert_eq!(problem("example.com/a#b c"), None);
+    }
+}
