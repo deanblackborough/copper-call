@@ -4,6 +4,7 @@
 // Reading and writing that file is in `src/history/file.rs`.
 pub mod file;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Local};
@@ -48,11 +49,21 @@ impl History {
     /// Reads the history in the file at `path`, and writes later changes to it.
     pub fn kept_in(path: PathBuf) -> History {
         match file::read(&path) {
-            Ok(entries) => History {
-                entries,
-                path: Some(path),
-                problem: None,
-            },
+            Ok(saved) => {
+                // An older version may have saved what is no longer kept.
+                let (entries, changed): (Vec<Entry>, bool) = cleaned(saved);
+                let mut history: History = History {
+                    entries,
+                    path: Some(path),
+                    problem: None,
+                };
+                // Written back at once, so that what was taken out leaves the
+                // disk now, not at the next call.
+                if changed {
+                    history.save();
+                }
+                history
+            }
             // Without knowing what is in the file, it is safer to leave it alone
             // than to write over it.
             Err(error) => History {
@@ -64,11 +75,11 @@ impl History {
 
     /// Notes a request that is going out now. A method and URL already listed
     /// move to the end with the new time, so they are never listed twice. A login
-    /// in the URL is not kept, as the file is plain text.
+    /// or a query in the URL is not kept, as the file is plain text.
     pub fn record(&mut self, method: Method, url: String) {
         // Done here, so that no caller can forget it. A second `url` hides the
         // first for the rest of the function, which is called "shadowing".
-        let url: String = url_parts::without_login(&url);
+        let url: String = url_to_keep(&url);
 
         // `retain` keeps the entries the closure answers `true` for, like PHP's
         // `array_filter`. Here that is every entry except an older copy of this.
@@ -177,5 +188,102 @@ impl History {
         self.problem = file::write(path, &self.entries)
             .err()
             .map(|error| format!("History was not saved: {error}"));
+    }
+}
+
+/// The URL as the history may keep it.
+fn url_to_keep(url: &str) -> String {
+    let url: String = url_parts::without_login(url);
+    url_parts::without_query(&url).to_string()
+}
+
+/// The saved entries as they may be kept now, and whether any had to change.
+/// Version 1.0.0 saved queries. With those gone, two rows may turn out to have
+/// the same method and URL, and then only the newer one stays.
+fn cleaned(saved: Vec<Entry>) -> (Vec<Entry>, bool) {
+    // A `HashSet` holds each value once, like the keys of a PHP array.
+    let mut seen: HashSet<(Method, String)> = HashSet::new();
+    let mut kept: Vec<Entry> = Vec::new();
+    let mut changed: bool = false;
+
+    // Newest first, so that it is the newest of each that stays. `into_iter`
+    // moves the entries out of `saved`, so each is ours to change and keep.
+    for mut entry in saved.into_iter().rev() {
+        let url: String = url_to_keep(&entry.url);
+        if url != entry.url {
+            entry.url = url;
+            changed = true;
+        }
+        // `insert` answers `false` if the set already had it.
+        if seen.insert((entry.method.clone(), entry.url.clone())) {
+            kept.push(entry);
+        } else {
+            changed = true;
+        }
+    }
+
+    // Back to oldest first.
+    kept.reverse();
+    (kept, changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn a_query_is_never_kept() {
+        // A `default` history has no file, so nothing is written.
+        let mut history: History = History::default();
+        let url: String = "https://example.com/users?api_key=secret#top".to_string();
+
+        history.record(Method::GET, url);
+
+        assert_eq!(history.entries()[0].url, "https://example.com/users");
+    }
+
+    #[test]
+    fn urls_that_differ_only_in_their_query_share_a_row() {
+        let mut history: History = History::default();
+
+        history.record(Method::GET, "https://example.com/users?page=1".to_string());
+        history.record(Method::GET, "https://example.com/users?page=2".to_string());
+        // Another method still has a row of its own.
+        history.record(Method::HEAD, "https://example.com/users?page=2".to_string());
+
+        assert_eq!(history.entries().len(), 2);
+    }
+
+    #[test]
+    fn a_saved_query_is_removed_from_the_file_when_it_is_read() {
+        // A file for the test, well away from the real history. The process id
+        // keeps two runs of the tests from sharing it.
+        let name: String = format!("copper-call-test-{}.jsonl", std::process::id());
+        let path: PathBuf = std::env::temp_dir().join(name);
+        // Two lines as 1.0.0 would have saved them. `r#"..."#` is a "raw" string,
+        // in which quotes need no backslash. `concat!` joins them into one.
+        let saved: &str = concat!(
+            r#"{"method":"GET","url":"https://example.com/users?key=old","sent_at":"2026-12-01T10:00:00Z","status":200}"#,
+            "\n",
+            r#"{"method":"GET","url":"https://example.com/users?key=new","sent_at":"2026-12-02T10:00:00Z","status":404}"#,
+            "\n",
+        );
+        // `expect` stops the test with this message if it didn't work.
+        fs::write(&path, saved).expect("the temporary file should be written");
+
+        let history: History = History::kept_in(path.clone());
+        let written: String = fs::read_to_string(&path).expect("the file should still be there");
+        fs::remove_file(&path).expect("the temporary file should be removed");
+
+        // One row, from the newer of the two.
+        assert_eq!(history.entries().len(), 1);
+        assert_eq!(history.entries()[0].url, "https://example.com/users");
+        assert_eq!(
+            history.entries()[0].outcome,
+            Outcome::Replied(StatusCode::NOT_FOUND)
+        );
+        assert!(!written.contains("key="));
     }
 }

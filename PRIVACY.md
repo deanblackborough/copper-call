@@ -13,7 +13,9 @@ the server does with it is covered by that server's own privacy terms.
 
 A history of your requests: the method, URL, time and reply status.
 
-- Everything in the URL is kept, so a key written into a query is saved too. A `user:password@` login is removed.
+- The URL is saved without its query or `#fragment`, and without a `user:password@` login. Its path is kept, along
+  with anything written into it.
+- Version 1.0.0 saved the query too. Version 1.1.0 removes it from the saved history when it opens.
 - Headers, tokens and request and response bodies are not saved.
 - The history is one file, of at most 1 MB, and the app never sends it anywhere.
 
@@ -30,4 +32,4 @@ The support and privacy links open GitHub in your browser, where GitHub's privac
 
 [Open an issue](https://github.com/deanblackborough/copper-call/issues) on GitHub.
 
-Last updated 27 December 2026.
+Last updated 29 December 2026.

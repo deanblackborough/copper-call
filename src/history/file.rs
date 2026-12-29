@@ -1,6 +1,7 @@
 // Reads and writes the history file: one request to a line, as JSON, oldest
-// first. No bodies and no headers are written, as either may hold secrets.
-// Nothing in here draws anything.
+// first. No bodies and no headers are written, as either may hold secrets, and
+// `History` takes any login and query off a URL before it gets here. Nothing in
+// here draws anything.
 
 use std::fs;
 use std::io;

@@ -98,6 +98,18 @@ pub fn without_login(url: &str) -> String {
     }
 }
 
+/// A URL without its query or `#fragment`, for where it is going to be kept.
+/// Either may hold a key or a token.
+pub fn without_query(url: &str) -> &str {
+    // `find` gives where the first `?` or `#` is, if there is one.
+    match url.find(['?', '#']) {
+        // `[..start]` is the text up to that point, like PHP's `substr`, but it
+        // is a view into `url`, so nothing is copied.
+        Some(start) => &url[..start],
+        None => url,
+    }
+}
+
 /// If `address` starts with `https://` or `http://`, removes that and selects it
 /// in `scheme` instead, so it is never written twice.
 pub fn take_scheme(address: &mut String, scheme: &mut Scheme) {
@@ -261,6 +273,16 @@ mod tests {
         let url: String = without_login("https://example.com/find?email=sam@example.com");
 
         assert_eq!(url, "https://example.com/find?email=sam@example.com");
+    }
+
+    #[test]
+    fn the_query_and_fragment_are_taken_off() {
+        let with_both: &str = without_query("https://example.com/users?page=1#top");
+        // A `#` with no query goes too.
+        let with_fragment: &str = without_query("https://example.com/#top");
+
+        assert_eq!(with_both, "https://example.com/users");
+        assert_eq!(with_fragment, "https://example.com/");
     }
 
     #[test]
