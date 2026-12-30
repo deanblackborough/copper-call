@@ -49,7 +49,9 @@ pub struct CopperCallApp {
     copied_at: Option<Instant>,
     // The past URLs offered under the address field.
     suggestions: url_suggestions::Suggestions,
-    // The About button and its window.
+    // What the history panel keeps, such as the search.
+    history_panel: history_panel::State,
+    // The About window.
     about: About,
     // The menu bar, once `with_menu_bar` has put it up.
     #[cfg(target_os = "macos")]
@@ -321,12 +323,26 @@ impl eframe::App for CopperCallApp {
             ui.columns_const(|[left, right]: &mut [egui::Ui; 2]| {
                 // A panel claims its space first, so this goes before the request.
                 let started: Instant = Instant::now();
-                let chosen: Option<(Method, String)> =
-                    history_panel::show(left, &self.history, &mut self.about);
+                let asked: Option<history_panel::Action> = history_panel::show(
+                    left,
+                    &self.history,
+                    &mut self.history_panel,
+                    &mut self.about,
+                );
                 self.timings.note(Part::History, started.elapsed());
-                // Runs only when `chosen` holds a value, and names its two parts.
-                if let Some((method, url)) = chosen {
-                    self.load(method, url);
+                match asked {
+                    Some(history_panel::Action::Load(method, url)) => self.load(method, url),
+                    // The list has been drawn for this redraw, so after a change
+                    // another is asked for.
+                    Some(history_panel::Action::Delete(method, url)) => {
+                        self.history.remove(&method, &url);
+                        left.ctx().request_repaint();
+                    }
+                    Some(history_panel::Action::Clear) => {
+                        self.history.clear();
+                        left.ctx().request_repaint();
+                    }
+                    None => {}
                 }
 
                 // The margin keeps the request clear of the line below it.

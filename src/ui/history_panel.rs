@@ -1,30 +1,65 @@
+// The Clear button and its window are in `src/ui/history_panel/clear_button.rs`.
+mod clear_button;
+
 use eframe::egui;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::style::ScrollStyle;
 use http::{Method, StatusCode};
 
+use crate::history::order::Order;
 use crate::history::{Entry, History, Outcome};
 use crate::request::url_parts;
 use crate::ui::about::About;
+use crate::ui::history_panel::clear_button::ClearButton;
 use crate::ui::{style, theme};
 
 // How small each half of the column can be dragged.
 const SMALLEST_HISTORY: f32 = 135.0;
 const SMALLEST_REQUEST: f32 = 150.0;
 
-// The row with "History" and the About button.
+// The row with "History" and its buttons.
 const HEADING_HEIGHT: f32 = 22.0;
+// The room kept at the end of the search box for its ×.
+const CLEAR_SEARCH_SIZE: egui::Vec2 = egui::vec2(16.0, 16.0);
+// Wide enough for "Newest first", so the box doesn't change size with the choice.
+const ORDER_WIDTH: f32 = 125.0;
 
 // Every row is this tall, which lets the list work out which ones are in view.
 const ROW_HEIGHT: f32 = 24.0;
 // How round a row's corners are.
 const ROW_CORNERS: u8 = 4;
 
+/// What was asked for in the history, for the app to carry out.
+pub enum Action {
+    /// Put this method and URL in the top bar.
+    Load(Method, String),
+    /// Take this method and URL off the list.
+    Delete(Method, String),
+    /// Take everything off it.
+    Clear,
+}
+
+/// What the panel itself keeps from one redraw to the next.
+#[derive(Default)]
+pub struct State {
+    // What is typed in the search box.
+    search: String,
+    // What the list is ordered by.
+    order: Order,
+    // Clears the history, once you say you're sure.
+    clear_button: ClearButton,
+}
+
 /// The history of sent requests, across the bottom of the space it is given.
-/// `&History` borrows the app's history to read it, without copying it. When a
-/// row is clicked, hands back a copy of its method and URL. The About button is
+/// `&History` borrows the app's history to read it, without copying it, so
+/// changes are handed back to be made. Where there is an About button, it is
 /// drawn here too, beside the heading.
-pub fn show(ui: &mut egui::Ui, history: &History, about: &mut About) -> Option<(Method, String)> {
+pub fn show(
+    ui: &mut egui::Ui,
+    history: &History,
+    state: &mut State,
+    about: &mut About,
+) -> Option<Action> {
     let height: f32 = ui.available_height();
 
     // A gap between the dividing line and the heading. `..` fills the other
@@ -44,21 +79,47 @@ pub fn show(ui: &mut egui::Ui, history: &History, about: &mut About) -> Option<(
         .size_range(SMALLEST_HISTORY..=height - SMALLEST_REQUEST);
 
     // What the closure returns comes back in the `inner` field.
-    panel
+    let mut action: Option<Action> = panel
         .show(ui, |ui| {
-            draw_heading(ui, about);
+            let anything_listed: bool = !history.entries().is_empty();
+            let list_changed: bool = draw_heading(ui, anything_listed, state, about);
             if let Some(problem) = history.problem() {
                 let text: egui::RichText = egui::RichText::new(problem).color(theme::WARNING);
                 ui.add(egui::Label::new(text).truncate());
             }
-            draw_list(ui, history.entries())
+
+            let mut found: Vec<&Entry> = history.search(&state.search);
+            state.order.sort(&mut found);
+            let nothing_to_show: &str = if anything_listed {
+                "No requests match"
+            } else {
+                "No requests yet"
+            };
+            draw_list(ui, &found, nothing_to_show, list_changed)
         })
-        .inner
+        .inner;
+
+    // The window that asks about clearing lies over the whole app, so it matters
+    // little where it is drawn from.
+    if state.clear_button.confirmed(ui.ctx()) {
+        // Nothing will be left to search.
+        state.search.clear();
+        action = Some(Action::Clear);
+    }
+
+    action
 }
 
-fn draw_heading(ui: &mut egui::Ui, about: &mut About) {
+/// Draws the heading row. `true` for the redraw in which the search or the order
+/// changes.
+fn draw_heading(
+    ui: &mut egui::Ui,
+    anything_listed: bool,
+    state: &mut State,
+    about: &mut About,
+) -> bool {
     // A `scope` is a part of the window whose changes to the style end with it.
-    ui.scope(|ui| {
+    let row: egui::InnerResponse<bool> = ui.scope(|ui| {
         // Keeps the row about as tall as its words, so the list isn't pushed down.
         ui.spacing_mut().interact_size.y = HEADING_HEIGHT;
         ui.spacing_mut().button_padding.y = 1.0;
@@ -67,15 +128,112 @@ fn draw_heading(ui: &mut egui::Ui, about: &mut About) {
             // Muted, like the section headings in Prune.
             ui.weak("History");
 
-            // Right to left, which puts the button against the far edge.
+            // Right to left, which puts the buttons against the far edge: the
+            // first one drawn is the furthest over. The search box, drawn last,
+            // gets the room that is left.
             let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
-            ui.with_layout(right_to_left, |ui| about.button(ui));
-        });
+            ui.with_layout(right_to_left, |ui| {
+                about.button(ui);
+                state.clear_button.button(ui, anything_listed);
+                // Both are drawn before they are asked about: with `||` between
+                // the calls, a `true` from the first would skip the second.
+                let order_changed: bool = draw_order(ui, &mut state.order);
+                let search_changed: bool = draw_search(ui, &mut state.search);
+                order_changed || search_changed
+            })
+            .inner
+        })
+        .inner
     });
+
+    row.inner
 }
 
-fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
-    let mut clicked: Option<(Method, String)> = None;
+/// The dropdown that chooses the order. `true` for the redraw in which the choice
+/// changes.
+fn draw_order(ui: &mut egui::Ui, order: &mut Order) -> bool {
+    let before: Order = *order;
+    let combo_box: egui::ComboBox = egui::ComboBox::from_id_salt("history order");
+
+    let response: egui::Response = combo_box
+        .selected_text(order.name())
+        .width(ORDER_WIDTH)
+        .show_ui(ui, |ui| {
+            for choice in Order::ALL {
+                // Stores `choice` in `order` when clicked.
+                ui.selectable_value(order, choice, choice.name());
+            }
+        })
+        .response;
+    // It has no label of its own, so a screen reader is given one.
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_label("History order"));
+
+    *order != before
+}
+
+/// The search box, with a × in it while there is something to clear. `true` for
+/// the redraw in which what is in it changes.
+fn draw_search(ui: &mut egui::Ui, search: &mut String) -> bool {
+    // A name for the space the × goes in. egui keeps the text out of that space,
+    // and says afterwards where it is.
+    let clear_space: egui::IdSalt = egui::IdSalt::new("clear search");
+    let something_typed: bool = !search.is_empty();
+
+    let mut field: egui::TextEdit<'_> = egui::TextEdit::singleline(search)
+        .hint_text("Search")
+        .margin(egui::Margin::symmetric(8, 1))
+        .desired_width(f32::INFINITY);
+    if something_typed {
+        // A "suffix" sits inside the box, after the text.
+        field = field.suffix(egui::Atom::custom(clear_space, CLEAR_SEARCH_SIZE));
+    }
+    // `show` instead of `ui.add`, as it also says where that space ended up.
+    let output: egui::text_edit::TextEditOutput = field.show(ui);
+    let space: Option<egui::Rect> = output.response.rect(clear_space);
+    let response: egui::Response = output.response.response;
+
+    if let Some(space) = space {
+        let button: egui::Button<'_> = egui::Button::new("×")
+            .frame(false)
+            .min_size(egui::Vec2::ZERO);
+        // `place` puts it just there, without moving what is drawn after.
+        let button: egui::Response = ui
+            .place(space, button)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Clear search");
+        // A screen reader would otherwise call it "times".
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_label("Clear search"));
+
+        if button.clicked() {
+            search.clear();
+            // Back to the box, ready for another search.
+            response.request_focus();
+            // The box has been drawn for this redraw, so ask for another.
+            ui.ctx().request_repaint();
+            return true;
+        }
+    }
+
+    // In egui, Escape takes the keyboard from a field. Here it empties it too,
+    // as a Mac's search boxes do.
+    if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        search.clear();
+        return true;
+    }
+
+    response.changed()
+}
+
+/// Draws the rows for `entries`, in the order given.
+fn draw_list(
+    ui: &mut egui::Ui,
+    entries: &[&Entry],
+    nothing_to_show: &str,
+    back_to_top: bool,
+) -> Option<Action> {
+    let mut action: Option<Action> = None;
 
     // The same box as the text areas: their background and the theme's border.
     let frame: egui::Frame = egui::Frame::new()
@@ -93,11 +251,15 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
         ui.spacing_mut().interact_size.y = ROW_HEIGHT;
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
 
-        let scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
+        let mut scroll_area: egui::ScrollArea = egui::ScrollArea::vertical()
             .id_salt("history")
             // Keeps the box full size, however few rows there are.
             .auto_shrink(false)
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible);
+        // A new search or order starts from the top of its list.
+        if back_to_top {
+            scroll_area = scroll_area.vertical_scroll_offset(0.0);
+        }
 
         // `show_rows` hands the closure the range of rows that are in view, so
         // a long history costs no more to draw than a short one.
@@ -107,23 +269,21 @@ fn draw_list(ui: &mut egui::Ui, entries: &[Entry]) -> Option<(Method, String)> {
             ui.style_mut().interaction.selectable_labels = false;
 
             if entries.is_empty() {
-                ui.weak("No requests yet");
+                ui.weak(nothing_to_show);
             }
 
-            // The most recently sent is at the end of the list, so `rev` walks
-            // it backwards to show the newest first.
-            for entry in entries.iter().rev().skip(in_view.start).take(in_view.len()) {
-                if draw_entry(ui, entry) {
+            // `in_view` is a range, such as 40..72, which picks out that slice.
+            for entry in &entries[in_view] {
+                if let Some(asked) = draw_entry(ui, entry) {
                     // A closure can change a variable from around it, with no
-                    // need for anything like PHP's `use (&$clicked)`. The list
-                    // is only borrowed, so `clone` makes copies to hand back.
-                    clicked = Some((entry.method.clone(), entry.url.clone()));
+                    // need for anything like PHP's `use (&$action)`.
+                    action = Some(asked);
                 }
             }
         });
     });
 
-    clicked
+    action
 }
 
 /// Changes how the scroll bar looks in this `ui` and the ones inside it.
@@ -138,15 +298,17 @@ fn style_scroll_bar(ui: &mut egui::Ui) {
     ui.visuals_mut().widgets.hovered.bg_fill = theme::ACCENT;
 }
 
-/// Draws one row, and answers whether it was clicked.
-fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> bool {
+/// Draws one row, and answers with what was asked of it, if anything.
+fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> Option<Action> {
     // A `ui` that notices clicks anywhere inside it, not only on its text.
     let clickable: egui::UiBuilder = egui::UiBuilder::new().sense(egui::Sense::click());
 
     let row: egui::InnerResponse<()> = ui.scope_builder(clickable, |ui| {
         // egui knows this from the frame before, so it can be asked before the
-        // row is drawn.
-        let background: egui::Color32 = if ui.response().hovered() {
+        // row is drawn. A row stays lit while its menu is open, to show which
+        // one the menu is for.
+        let row: egui::Response = ui.response();
+        let background: egui::Color32 = if row.hovered() || row.context_menu_opened() {
             // The buttons' hover colour.
             ui.visuals().widgets.hovered.weak_bg_fill
         } else {
@@ -173,9 +335,42 @@ fn draw_entry(ui: &mut egui::Ui, entry: &Entry) -> bool {
         ui.scroll_to_rect(with_neighbours, None);
     }
 
-    row.response
+    let mut delete: bool = false;
+    // egui opens this menu on a right-click, and draws nothing until then.
+    row.response.context_menu(|ui| {
+        if ui.button("Delete").clicked() {
+            delete = true;
+        }
+    });
+    // Only the row that has the keyboard listens for the delete key.
+    if row.response.has_focus() && take_delete_key(ui) {
+        delete = true;
+    }
+
+    let clicked: bool = row
+        .response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+        .clicked();
+
+    // The list is only borrowed, so `clone` makes copies to hand back.
+    if delete {
+        Some(Action::Delete(entry.method.clone(), entry.url.clone()))
+    } else if clicked {
+        Some(Action::Load(entry.method.clone(), entry.url.clone()))
+    } else {
+        None
+    }
+}
+
+/// Whether the delete key has just been pressed. If it was, nothing drawn later
+/// will see it.
+fn take_delete_key(ui: &egui::Ui) -> bool {
+    ui.input_mut(|input| {
+        // The key marked "delete" on a Mac is egui's `Backspace`, and its
+        // `Delete` is the forward delete key of a full-size keyboard.
+        input.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+            || input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+    })
 }
 
 /// True for the first redraw in which this row has the keyboard, however it got
@@ -235,10 +430,11 @@ fn draw_columns(ui: &mut egui::Ui, entry: &Entry) {
 /// egui has no badge widget, so this is a small rounded box with text in it.
 fn draw_badge(ui: &mut egui::Ui, outcome: Outcome) {
     // A tuple: two values handed back together, and named on the left.
-    let (text, colour): (String, egui::Color32) = match outcome {
-        Outcome::Waiting => ("…".to_string(), ui.visuals().weak_text_color()),
-        Outcome::Replied(status) => (status.as_str().to_string(), status_colour(status)),
-        Outcome::Failed => ("ERR".to_string(), theme::FAILURE),
+    let text: &str = outcome.label();
+    let colour: egui::Color32 = match outcome {
+        Outcome::Waiting => ui.visuals().weak_text_color(),
+        Outcome::Replied(status) => status_colour(status),
+        Outcome::Failed => theme::FAILURE,
     };
 
     let frame: egui::Frame = egui::Frame::new()

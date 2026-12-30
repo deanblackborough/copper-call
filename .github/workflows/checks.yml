@@ -1,0 +1,38 @@
+# Checks the code on GitHub, on every push and pull request: the formatting,
+# Clippy and the tests. The results are on the repository's Actions tab, and as
+# a tick or cross beside each commit. A run stops at the first step that fails.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+# All a run may do with the repository is read it.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # A Mac, as that is what the app is built and used on.
+    runs-on: macos-latest
+    steps:
+      # The machine starts empty, so this copies the repository onto it.
+      - uses: actions/checkout@v7
+
+      # The machine has Rust already, but it can be a release or two behind.
+      - name: Update Rust
+        run: rustup update stable --no-self-update
+
+      # First, as it is quick: nothing has to be built.
+      - name: Check the formatting
+        run: cargo fmt --check
+
+      # `-D warnings` makes any warning fail the run. `--all-targets` looks at
+      # the tests as well as the app.
+      - name: Run Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      # `--locked`, here and above, fails the run if `Cargo.lock` doesn't match
+      # `Cargo.toml`, rather than quietly choosing other versions.
+      - name: Run the tests
+        run: cargo test --locked

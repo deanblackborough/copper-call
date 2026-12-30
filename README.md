@@ -29,9 +29,12 @@ The app is built using [egui](https://github.com/emilk/egui).
 - Large responses, up to 10 MB, stay quick to scroll, as only what's on screen is drawn
 - Response and sent headers, timings, sizes and redirects
 - The app's own memory use and drawing times, on the Details tab
-- A history of what you have sent, which also suggests URLs as you type
+- A history of what you have sent, which also suggests URLs as you type. Search it, order it, delete one request or clear
+  it all
+- The history never saves a URL's query params, as they can hold private details
 - Copy any request as a `curl` command, or the response body as you're viewing it
 - Command-Return to send, and the usual macOS menus, with zoom
+- What's new in each version, in the About window
 
 ![A POST request with a JSON body and an error response](app_store/screenshots/2-post-request.png)
 

@@ -1,5 +1,9 @@
-// The About button and the window it opens: which version this is, where to find
-// help, and the licences of the code and fonts the app is built from.
+// The About window: which version this is, where to find help, what is new, and
+// the licences of the code and fonts the app is built from. The Mac opens it
+// from its menu bar, and other systems from a button.
+
+// Reading and drawing the change log is in `src/ui/about/changelog.rs`.
+mod changelog;
 
 use std::sync::LazyLock;
 
@@ -27,11 +31,16 @@ const LICENCES: &str = include_str!("../../licences/third-party.txt");
 // it is asked for, and then keeps it.
 static LICENCE_LINES: LazyLock<Vec<&str>> = LazyLock::new(|| LICENCES.lines().collect());
 
-const WIDTH: f32 = 260.0;
+// Wide enough for the three buttons side by side.
+const WIDTH: f32 = 300.0;
+// Wide enough for most changes to fit on one line.
+const CHANGES_WIDTH: f32 = 460.0;
+// The list of changes is this tall, unless the app's window is too small.
+const CHANGES_HEIGHT: f32 = 300.0;
 // Wide enough for the licences, whose lines are folded at 80 characters.
 const LICENCES_WIDTH: f32 = 740.0;
-// What the licences leave of the window's height for everything round them.
-const LICENCES_MARGIN: f32 = 140.0;
+// What a long page leaves of the window's height for everything round its text.
+const PAGE_MARGIN: f32 = 140.0;
 // Between the edge of the window and what is in it.
 const PADDING: i8 = 12;
 
@@ -41,6 +50,7 @@ enum Page {
     #[default]
     Closed,
     Summary,
+    Changes,
     Licences,
 }
 
@@ -56,8 +66,14 @@ impl About {
         self.page = Page::Summary;
     }
 
-    /// Draws the button that opens the window.
+    /// Draws the button that opens the window, except on the Mac.
     pub fn button(&mut self, ui: &mut egui::Ui) {
+        // The Mac has "About Copper Call" in its menu bar. `cfg!` is a `true` or
+        // `false` settled while compiling, unlike `#[cfg]`, which leaves code out.
+        if cfg!(target_os = "macos") {
+            return;
+        }
+
         if ui.button("About").clicked() {
             self.open();
         }
@@ -75,6 +91,7 @@ impl About {
         let padding: egui::Frame = egui::Frame::new().inner_margin(PADDING);
         let response: egui::ModalResponse<()> = modal.show(context, |ui| {
             padding.show(ui, |ui| match self.page {
+                Page::Changes => draw_changes(ui, &mut self.page),
                 Page::Licences => draw_licences(ui, &mut self.page),
                 Page::Summary | Page::Closed => draw_summary(ui, &mut self.page),
             });
@@ -105,6 +122,9 @@ fn draw_summary(ui: &mut egui::Ui, page: &mut Page) {
 
     ui.add_space(gap);
     ui.horizontal(|ui| {
+        if ui.button("What's new").clicked() {
+            *page = Page::Changes;
+        }
         if ui.button("Licences").clicked() {
             *page = Page::Licences;
         }
@@ -114,10 +134,10 @@ fn draw_summary(ui: &mut egui::Ui, page: &mut Page) {
     });
 }
 
-fn draw_licences(ui: &mut egui::Ui, page: &mut Page) {
-    ui.set_width(LICENCES_WIDTH);
+/// The top of a page reached from the summary: its title, and the way back.
+fn draw_page_heading(ui: &mut egui::Ui, title: &str, page: &mut Page) {
     ui.horizontal(|ui| {
-        ui.heading("Licences");
+        ui.heading(title);
         let right_to_left: egui::Layout = egui::Layout::right_to_left(egui::Align::Center);
         ui.with_layout(right_to_left, |ui| {
             if ui.button("Back").clicked() {
@@ -125,9 +145,29 @@ fn draw_licences(ui: &mut egui::Ui, page: &mut Page) {
             }
         });
     });
+}
+
+fn draw_changes(ui: &mut egui::Ui, page: &mut Page) {
+    ui.set_width(CHANGES_WIDTH);
+    draw_page_heading(ui, "What's new", page);
+
+    let height: f32 = CHANGES_HEIGHT.min(ui.ctx().content_rect().height() - PAGE_MARGIN);
+    // Both heights are given for the reason in `draw_licences`. The "salt" keeps
+    // how far this is scrolled apart from how far the licences are.
+    egui::ScrollArea::vertical()
+        .id_salt("changes")
+        .min_scrolled_height(height)
+        .max_height(height)
+        .auto_shrink(false)
+        .show(ui, changelog::draw);
+}
+
+fn draw_licences(ui: &mut egui::Ui, page: &mut Page) {
+    ui.set_width(LICENCES_WIDTH);
+    draw_page_heading(ui, "Licences", page);
 
     // As tall as the app's window allows.
-    let height: f32 = ui.ctx().content_rect().height() - LICENCES_MARGIN;
+    let height: f32 = ui.ctx().content_rect().height() - PAGE_MARGIN;
     let row_height: f32 = ui.text_style_height(&egui::TextStyle::Monospace);
     // The lines of a licence sit together, without the usual gap between them.
     ui.spacing_mut().item_spacing.y = 0.0;
