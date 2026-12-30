@@ -1,8 +1,10 @@
 // What has been sent, listed once for each method and URL. It is written to a
 // file after every change, so that it is still there next time.
 
-// Reading and writing that file is in `src/history/file.rs`.
+// Reading and writing that file is in `src/history/file.rs`, and the orders the
+// list can be shown in are in `src/history/order.rs`.
 pub mod file;
+pub mod order;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -190,16 +192,11 @@ impl History {
             if url == current {
                 continue;
             }
-            // `map_or` gives the first value for `None`, and otherwise what the
-            // closure makes of what is inside.
-            let after_scheme: String = url
-                .split_once("://")
-                .map_or(url, |(_, rest)| rest)
-                .to_ascii_lowercase();
+            let rest: String = after_scheme(url);
 
-            let list: &mut Vec<&str> = if after_scheme.starts_with(&typed) {
+            let list: &mut Vec<&str> = if rest.starts_with(&typed) {
                 &mut starting
-            } else if containing.len() < limit && after_scheme.contains(&typed) {
+            } else if containing.len() < limit && rest.contains(&typed) {
                 &mut containing
             } else {
                 continue;
@@ -235,6 +232,15 @@ impl History {
             .err()
             .map(|error| format!("History was not saved: {error}"));
     }
+}
+
+/// A URL without its scheme and in lower case, for matching and ordering.
+fn after_scheme(url: &str) -> String {
+    // `map_or` gives the first value for `None`, and otherwise what the closure
+    // makes of what is inside.
+    url.split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .to_ascii_lowercase()
 }
 
 /// Whether what a row shows has every one of `words` in it, ignoring case.

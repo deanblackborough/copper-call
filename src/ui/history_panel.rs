@@ -6,6 +6,7 @@ use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::style::ScrollStyle;
 use http::{Method, StatusCode};
 
+use crate::history::order::Order;
 use crate::history::{Entry, History, Outcome};
 use crate::request::url_parts;
 use crate::ui::about::About;
@@ -20,6 +21,8 @@ const SMALLEST_REQUEST: f32 = 150.0;
 const HEADING_HEIGHT: f32 = 22.0;
 // The room kept at the end of the search box for its ×.
 const CLEAR_SEARCH_SIZE: egui::Vec2 = egui::vec2(16.0, 16.0);
+// Wide enough for "Newest first", so the box doesn't change size with the choice.
+const ORDER_WIDTH: f32 = 125.0;
 
 // Every row is this tall, which lets the list work out which ones are in view.
 const ROW_HEIGHT: f32 = 24.0;
@@ -41,6 +44,8 @@ pub enum Action {
 pub struct State {
     // What is typed in the search box.
     search: String,
+    // What the list is ordered by.
+    order: Order,
     // Clears the history, once you say you're sure.
     clear_button: ClearButton,
 }
@@ -77,19 +82,20 @@ pub fn show(
     let mut action: Option<Action> = panel
         .show(ui, |ui| {
             let anything_listed: bool = !history.entries().is_empty();
-            let search_changed: bool = draw_heading(ui, anything_listed, state, about);
+            let list_changed: bool = draw_heading(ui, anything_listed, state, about);
             if let Some(problem) = history.problem() {
                 let text: egui::RichText = egui::RichText::new(problem).color(theme::WARNING);
                 ui.add(egui::Label::new(text).truncate());
             }
 
-            let found: Vec<&Entry> = history.search(&state.search);
+            let mut found: Vec<&Entry> = history.search(&state.search);
+            state.order.sort(&mut found);
             let nothing_to_show: &str = if anything_listed {
                 "No requests match"
             } else {
                 "No requests yet"
             };
-            draw_list(ui, &found, nothing_to_show, search_changed)
+            draw_list(ui, &found, nothing_to_show, list_changed)
         })
         .inner;
 
@@ -104,7 +110,8 @@ pub fn show(
     action
 }
 
-/// Draws the heading row. `true` for the redraw in which the search changes.
+/// Draws the heading row. `true` for the redraw in which the search or the order
+/// changes.
 fn draw_heading(
     ui: &mut egui::Ui,
     anything_listed: bool,
@@ -128,7 +135,11 @@ fn draw_heading(
             ui.with_layout(right_to_left, |ui| {
                 about.button(ui);
                 state.clear_button.button(ui, anything_listed);
-                draw_search(ui, &mut state.search)
+                // Both are drawn before they are asked about: with `||` between
+                // the calls, a `true` from the first would skip the second.
+                let order_changed: bool = draw_order(ui, &mut state.order);
+                let search_changed: bool = draw_search(ui, &mut state.search);
+                order_changed || search_changed
             })
             .inner
         })
@@ -136,6 +147,29 @@ fn draw_heading(
     });
 
     row.inner
+}
+
+/// The dropdown that chooses the order. `true` for the redraw in which the choice
+/// changes.
+fn draw_order(ui: &mut egui::Ui, order: &mut Order) -> bool {
+    let before: Order = *order;
+    let combo_box: egui::ComboBox = egui::ComboBox::from_id_salt("history order");
+
+    let response: egui::Response = combo_box
+        .selected_text(order.name())
+        .width(ORDER_WIDTH)
+        .show_ui(ui, |ui| {
+            for choice in Order::ALL {
+                // Stores `choice` in `order` when clicked.
+                ui.selectable_value(order, choice, choice.name());
+            }
+        })
+        .response;
+    // It has no label of its own, so a screen reader is given one.
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_label("History order"));
+
+    *order != before
 }
 
 /// The search box, with a × in it while there is something to clear. `true` for
@@ -192,7 +226,7 @@ fn draw_search(ui: &mut egui::Ui, search: &mut String) -> bool {
     response.changed()
 }
 
-/// Draws the rows for `entries`, which are newest first.
+/// Draws the rows for `entries`, in the order given.
 fn draw_list(
     ui: &mut egui::Ui,
     entries: &[&Entry],
@@ -222,7 +256,7 @@ fn draw_list(
             // Keeps the box full size, however few rows there are.
             .auto_shrink(false)
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible);
-        // A new search starts from the newest of what it finds.
+        // A new search or order starts from the top of its list.
         if back_to_top {
             scroll_area = scroll_area.vertical_scroll_offset(0.0);
         }
