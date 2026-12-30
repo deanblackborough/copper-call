@@ -25,7 +25,7 @@ identity="-"
 # The build number, which tells one upload to Apple from another. Raise it before
 # every upload, and don't go back to 1 for a new version. The version that people
 # see is the one in `Cargo.toml`.
-build_number="1"
+build_number="2"
 # Apple's provisioning profile, which says which app and team it is for. It is
 # downloaded from the developer account and stays outside the project.
 profile="${PROFILE:-$HOME/Downloads/Copper_Call_Mac_App_Store.provisionprofile}"
